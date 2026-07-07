@@ -1,5 +1,5 @@
 # fuzzy-doodle
-Digital Fuzzy
+Just do what we want <3>
 
 ## NLP Project Ideas for University Research
 

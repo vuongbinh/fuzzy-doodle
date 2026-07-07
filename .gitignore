@@ -216,3 +216,11 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Local NLP Data directories
+data/
+models/
+
+.codegraph/
+.python-version
+

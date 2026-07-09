@@ -121,10 +121,13 @@ class ContentExtractor:
                 source_url=url,
                 language=self.default_lang
             )
-            
         try:
-            # Download webpage content with configured timeout
-            downloaded = trafilatura.fetch_url(url, timeout=self.timeout)
+            # Download webpage content with configured timeout in trafilatura config
+            import trafilatura.settings
+            t_config = trafilatura.settings.use_config()
+            if t_config is not None:
+                t_config.set('DEFAULT', 'TIMEOUT', str(self.timeout))
+            downloaded = trafilatura.fetch_url(url, config=t_config)
             if downloaded is None:
                 # Fetch failed
                 return ContentItem(

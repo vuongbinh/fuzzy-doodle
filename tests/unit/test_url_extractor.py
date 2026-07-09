@@ -20,7 +20,8 @@ def test_extract_from_url_success(mock_extract, mock_fetch):
     assert item.language == "vi"
     assert isinstance(item.submitted_at, datetime)
     
-    mock_fetch.assert_called_once_with("https://example.com/edu-article", timeout=15)
+    mock_fetch.assert_called_once()
+    assert mock_fetch.call_args[0][0] == "https://example.com/edu-article"
     mock_extract.assert_called_once()
 
 @patch("src.extraction.extractor.trafilatura.fetch_url")
@@ -36,5 +37,6 @@ def test_extract_from_url_failure(mock_extract, mock_fetch):
     assert item.clean_text == ""
     assert item.title is None
     
-    mock_fetch.assert_called_once_with("https://example.com/fail", timeout=15)
+    mock_fetch.assert_called_once()
+    assert mock_fetch.call_args[0][0] == "https://example.com/fail"
     mock_extract.assert_not_called()

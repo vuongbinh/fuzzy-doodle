@@ -5,6 +5,7 @@ from src.nlp.scam_detector import ScamDetector
 from src.nlp.misinfo_detector import MisinfoDetector
 from src.nlp.headline_checker import HeadlineChecker
 from src.nlp.similarity_grouper import SimilarityGrouper
+from src.nlp.digest_generator import DigestGenerator
 
 __all__ = [
     "TextRankSummarizer",
@@ -14,4 +15,5 @@ __all__ = [
     "MisinfoDetector",
     "HeadlineChecker",
     "SimilarityGrouper",
+    "DigestGenerator",
 ]

@@ -30,7 +30,7 @@ class ScamDetector:
                 import os
                 if os.path.exists(self.ml_model_path):
                     from src.models.baseline import BaselineClassifier
-                    self.model = BaselineClassifier.load(self.ml_model_path)
+                    self.ml_model = BaselineClassifier.load(self.ml_model_path)
                     logger.info(f"Loaded scam classifier model from {self.ml_model_path}")
                 else:
                     logger.warning(f"Scam classifier model not found at {self.ml_model_path}. ML disabled.")

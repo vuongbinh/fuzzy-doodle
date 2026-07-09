@@ -33,7 +33,7 @@ class DigestGenerator:
                     top_signal=top_sig
                 ))
             # Check Misinfo risk
-            elif res.misinfo_risk.risk_level in (RiskLevel.HIGH, RiskLevel.MEDIUM):
+            if res.misinfo_risk.risk_level in (RiskLevel.HIGH, RiskLevel.MEDIUM):
                 top_sig = res.misinfo_risk.signals[0].signal_type if res.misinfo_risk.signals else "general_misinfo"
                 risk_alerts.append(RiskAlert(
                     content_id=res.content_id,

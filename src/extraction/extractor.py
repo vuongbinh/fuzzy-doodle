@@ -1,5 +1,8 @@
 import uuid
 import json
+import socket
+import ipaddress
+from urllib.parse import urlparse
 import trafilatura
 from datetime import datetime
 from src.core.enums import SourceType
@@ -20,11 +23,34 @@ class ContentExtractor:
             extraction_cfg = self.config.get("extraction", {})
             self.min_len = extraction_cfg.get("min_content_length", 50)
             self.max_len = extraction_cfg.get("max_content_length", 50000)
+            self.timeout = extraction_cfg.get("timeout_seconds", 15)
         except Exception:
             # Fallbacks if config loading fails
             self.default_lang = "vi"
             self.min_len = 50
             self.max_len = 50000
+            self.timeout = 15
+
+    def _is_safe_url(self, url: str) -> bool:
+        """Validates that a URL is safe to fetch (prevents SSRF targeting internal network addresses)."""
+        try:
+            parsed = urlparse(url)
+            if not parsed.scheme or parsed.scheme not in ("http", "https"):
+                return False
+            hostname = parsed.hostname
+            if not hostname:
+                return False
+            
+            # Resolve hostname to check its IP address
+            ip = socket.gethostbyname(hostname)
+            ip_obj = ipaddress.ip_address(ip)
+            
+            # Reject loopback, private IP subnets, and link-local addresses
+            if ip_obj.is_private or ip_obj.is_loopback or ip_obj.is_link_local:
+                return False
+            return True
+        except Exception:
+            return False
 
     def extract_from_text(self, text: str | None, source_hint: SourceType = SourceType.PASTED_TEXT) -> ContentItem:
         """Processes raw pasted text or post text, cleaning and creating a ContentItem."""
@@ -49,21 +75,24 @@ class ContentExtractor:
             use_vietnamese_segmentation=True
         )
         
-        # Detect source type automatically based on content heuristics
-        source_type = detect_content_type(text)
+        # Check source constraints
+        detected = detect_content_type(text)
+        src_type = detected if source_hint in (SourceType.PASTED_TEXT, SourceType.UNKNOWN) else source_hint
         
-        # Simple language heuristic
-        # If text is mostly English words, we could detect "en", else "vi"
-        # For MVP we default to self.default_lang
-        language = self.default_lang
-        
+        # Try to infer title
+        lines = [line.strip() for line in text.split("\n") if line.strip()]
+        title = lines[0] if lines else None
+        if title and len(title) > 100:
+            title = title[:97] + "..."
+            
         return ContentItem(
             id=item_id,
-            source_type=source_type,
+            source_type=src_type,
             raw_text=text,
             clean_text=clean,
             submitted_at=submitted_at,
-            language=language
+            title=title,
+            language=self.default_lang
         )
 
     def extract_from_url(self, url: str | None) -> ContentItem:
@@ -81,9 +110,21 @@ class ContentExtractor:
                 language=self.default_lang
             )
             
+        # SSRF Protection validation
+        if not self._is_safe_url(url):
+            return ContentItem(
+                id=item_id,
+                source_type=SourceType.UNKNOWN,
+                raw_text="",
+                clean_text="",
+                submitted_at=submitted_at,
+                source_url=url,
+                language=self.default_lang
+            )
+            
         try:
-            # Download webpage content
-            downloaded = trafilatura.fetch_url(url)
+            # Download webpage content with configured timeout
+            downloaded = trafilatura.fetch_url(url, timeout=self.timeout)
             if downloaded is None:
                 # Fetch failed
                 return ContentItem(

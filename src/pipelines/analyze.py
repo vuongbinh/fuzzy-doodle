@@ -43,6 +43,15 @@ class AnalysisPipeline:
         self.headline_checker = HeadlineChecker()
         self.similarity_grouper = SimilarityGrouper()
         self.digest_generator = DigestGenerator()
+        
+        # Load summarizer configurations
+        self.max_key_points = 5
+        try:
+            from src.utils.config import load_config
+            config = load_config()
+            self.max_key_points = config.get("summarization", {}).get("max_key_points", 5)
+        except Exception:
+            pass
 
     def run(self, inputs: list[dict]) -> PipelineResult:
         """Executes the complete ingestion and analysis workflow for all input items."""
@@ -74,7 +83,7 @@ class AnalysisPipeline:
                 logger.info(f"Analyzing item: {item.id}")
                 
                 # Perform NLP module extraction & predictions
-                summary = self.summarizer.summarize(item.raw_text)
+                summary = self.summarizer.summarize(item.raw_text, max_key_points=self.max_key_points)
                 entities = self.entity_extractor.extract(item.raw_text)
                 topic = self.topic_classifier.classify(item.clean_text)
                 scam_risk = self.scam_detector.detect(item.raw_text)

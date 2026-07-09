@@ -16,10 +16,14 @@ class TextRankSummarizer:
         if not isinstance(text, str) or not text.strip():
             return SummaryResult(one_sentence="", key_points=[])
             
-        # Segment text into sentences
-        # Splitting by common Vietnamese punctuation markers, preserving trailing space boundaries
-        raw_sentences = re.split(r'(?<=[.!?])\s+', text.strip())
-        sentences = [s.strip() for s in raw_sentences if s.strip()]
+        # Segment text into sentences using underthesea if available, falling back to regex
+        try:
+            from underthesea import sent_tokenize
+            sentences = [s.strip() for s in sent_tokenize(text) if s.strip()]
+        except Exception:
+            # Splitting by common Vietnamese punctuation markers, preserving trailing space boundaries
+            raw_sentences = re.split(r'(?<=[.!?])\s+', text.strip())
+            sentences = [s.strip() for s in raw_sentences if s.strip()]
         
         N = len(sentences)
         if N == 0:
@@ -41,10 +45,11 @@ class TextRankSummarizer:
             
             # Build stochastic transition matrix (row stochastic)
             row_sums = similarity_matrix.sum(axis=1, keepdims=True)
-            # If a sentence has no similarity with others, set uniform transition probability
+            # Avoid division by zero warning by using a safe denominator
+            row_sums_safe = np.where(row_sums > 0, row_sums, 1.0)
             transition_matrix = np.where(
                 row_sums > 0,
-                similarity_matrix / row_sums,
+                similarity_matrix / row_sums_safe,
                 1.0 / N
             )
             

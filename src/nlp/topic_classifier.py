@@ -109,7 +109,7 @@ class TopicClassifier:
                 logger.warning(f"ML classification failed ({e}). Falling back to keyword classification.")
 
         # 2. Use keyword-based fallback classification
-        text_lower = text.lower()
+        text_lower = text.lower().replace("_", " ")
         
         # Count keyword occurrences for each category
         scores = {}

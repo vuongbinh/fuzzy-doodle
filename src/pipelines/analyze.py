@@ -74,7 +74,7 @@ class AnalysisPipeline:
                     scam_risk=RiskResult(risk_type="scam", risk_level=RiskLevel.LOW, confidence=0.0, signals=[]),
                     misinfo_risk=RiskResult(risk_type="misinformation", risk_level=RiskLevel.LOW, confidence=0.0, signals=[]),
                     headline_consistency=HeadlineCheckResult(
-                        is_consistent=True, divergence_score=0.0, explanation="Nội dung không hợp lệ."
+                        is_consistent=True, divergence_score=0.0, explanation="Không thể trích xuất nội dung bài viết (Vui lòng sử dụng liên kết bài báo chi tiết hoặc văn bản thô)."
                     )
                 ))
                 continue

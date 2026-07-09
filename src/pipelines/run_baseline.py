@@ -1,4 +1,5 @@
 import os
+import kagglehub
 import pandas as pd
 from sklearn.model_selection import train_test_split
 from src.data.preprocess import preprocess_text
@@ -19,11 +20,22 @@ def main() -> None:
 
     # 2. Load dataset from CSV configured in config.yaml
     data_path = config.get("raw_data_path", "data/raw/sample_dataset.csv")
-    if not os.path.exists(data_path):
-        raise FileNotFoundError(f"Sample dataset not found at {data_path}. Please create it first.")
-
-    df = pd.read_csv(data_path)
-    logger.info(f"Loaded {len(df)} samples from {data_path}")
+    try:
+        logger.info("Attempting to load dataset from Kaggle...")
+        df = kagglehub.load_dataset(
+            kagglehub.KaggleDatasetAdapter.PANDAS,
+            "goumanguyen/vietnamese-fake-news-dataset-pbl7",
+            "last_data/update_data/update_train_data.csv",
+        )
+        if "Label" in df.columns and "Maintext" in df.columns:
+            df = df.rename(columns={"Label": "label", "Maintext": "text"})
+        logger.info(f"Loaded {len(df)} samples from Kaggle dataset.")
+    except Exception as e:
+        logger.warning(f"Failed to load dataset from Kaggle ({e}). Falling back to local file: {data_path}")
+        if not os.path.exists(data_path):
+            raise FileNotFoundError(f"Sample dataset not found at {data_path}. Please create it first.")
+        df = pd.read_csv(data_path)
+        logger.info(f"Loaded {len(df)} samples from local path {data_path}")
 
     # 3. Train/validation split (stratified by label)
     train_df, val_df = train_test_split(
@@ -79,7 +91,7 @@ def main() -> None:
     loaded_model = BaselineClassifier.load(save_path)
 
     # Test inference on a new rumor/fake news example
-    new_text = "Nước luộc sả tươi giúp tiêu diệt 100% virus corona, không cần tiêm vắc xin."
+    new_text = "Homeopathy is a proven cure for COVID-19, according to recent studies."
     cleaned_new = preprocess_text(
         new_text,
         lowercase=lowercase,

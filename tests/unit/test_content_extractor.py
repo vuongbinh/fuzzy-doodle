@@ -1,4 +1,3 @@
-import pytest
 from datetime import datetime
 from src.core.enums import SourceType
 from src.extraction.extractor import ContentExtractor

@@ -129,7 +129,6 @@ def test_headline_consistency():
     assert headline.explanation == "Exaggerated headline"
 
 def test_analysis_result():
-    now = datetime.now()
     summary = SummaryResult(one_sentence="One.", key_points=[])
     entities = EntityResult()
     scam_risk = RiskResult(risk_type="scam", risk_level=RiskLevel.LOW, confidence=0.1)

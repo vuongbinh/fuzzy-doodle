@@ -5,7 +5,6 @@ from src.core.models import ContentItem
 from src.data.preprocess import (
     preprocess_text,
     detect_content_type,
-    validate_content_length,
 )
 from src.utils.config import load_config
 

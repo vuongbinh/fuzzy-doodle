@@ -180,7 +180,7 @@ for i, row in enumerate(st.session_state.input_rows):
 st.markdown("---")
 
 # Run Pipeline trigger
-if st.button("🛡️ CHẠY PHÂN TÍCH HỆ THỐNG", type="primary", size="large", use_container_width=True):
+if st.button("🛡️ CHẠY PHÂN TÍCH HỆ THỐNG", type="primary", use_container_width=True):
     if not formatted_inputs:
         st.warning("Vui lòng điền nội dung hoặc URL bài viết trước khi chạy phân tích.")
     else:

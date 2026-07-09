@@ -1,8 +1,6 @@
-import pytest
-from datetime import datetime
 from unittest.mock import patch, MagicMock
 from src.core.enums import SourceType
-from src.core.models import AnalysisResult, StoryCluster, Digest
+from src.core.models import Digest
 from src.pipelines.analyze import AnalysisPipeline
 
 @patch("src.extraction.extractor.trafilatura.fetch_url")

@@ -1,5 +1,3 @@
-import pytest
-from datetime import datetime
 from unittest.mock import patch, MagicMock
 import numpy as np
 from src.core.enums import SourceType, RiskLevel, TopicCategory

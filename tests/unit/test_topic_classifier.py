@@ -1,4 +1,3 @@
-import pytest
 from src.core.enums import TopicCategory
 from src.nlp.topic_classifier import TopicClassifier
 

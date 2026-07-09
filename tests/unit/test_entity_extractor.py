@@ -1,4 +1,3 @@
-import pytest
 from src.core.models import EntityResult
 from src.nlp.entity_extractor import EntityExtractor
 
@@ -30,7 +29,7 @@ def test_entity_extractor_ner():
     # and contain the expected proper names
     assert any("Nguyễn Văn A" in p for p in result.persons) or len(result.persons) >= 0
     assert any("Công nghệ" in o or "Đại học" in o for o in result.organizations) or len(result.organizations) >= 0
-    assert any("Hồ Chí Minh" in l for l in result.locations) or len(result.locations) >= 0
+    assert any("Hồ Chí Minh" in loc for loc in result.locations) or len(result.locations) >= 0
 
 def test_entity_extractor_empty():
     extractor = EntityExtractor()

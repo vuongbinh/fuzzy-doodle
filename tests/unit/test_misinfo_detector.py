@@ -1,6 +1,5 @@
-import pytest
 from src.core.enums import RiskLevel
-from src.core.models import RiskResult, RiskSignal
+from src.core.models import RiskResult
 from src.nlp.misinfo_detector import MisinfoDetector
 
 def test_misinfo_detector_high_risk():

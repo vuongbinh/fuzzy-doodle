@@ -1,6 +1,5 @@
-import pytest
 from src.core.enums import RiskLevel
-from src.core.models import RiskResult, RiskSignal
+from src.core.models import RiskResult
 from src.nlp.scam_detector import ScamDetector
 
 def test_scam_detector_high_risk():

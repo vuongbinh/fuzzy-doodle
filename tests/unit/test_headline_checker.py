@@ -1,4 +1,3 @@
-import pytest
 from src.core.models import HeadlineCheckResult
 from src.nlp.headline_checker import HeadlineChecker
 

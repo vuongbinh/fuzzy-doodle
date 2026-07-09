@@ -1,9 +1,8 @@
-import pytest
 import numpy as np
 from datetime import datetime
 from unittest.mock import patch, MagicMock
 from src.core.enums import SourceType
-from src.core.models import ContentItem, StoryCluster
+from src.core.models import ContentItem
 from src.nlp.similarity_grouper import SimilarityGrouper
 
 @patch("sentence_transformers.SentenceTransformer")

@@ -1,4 +1,3 @@
-import pytest
 from src.core.models import SummaryResult
 from src.nlp.summarizer import TextRankSummarizer
 

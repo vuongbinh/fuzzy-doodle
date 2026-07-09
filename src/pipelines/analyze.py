@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from datetime import datetime
 from src.core.enums import SourceType, RiskLevel, TopicCategory
 from src.core.models import (
     AnalysisResult,
@@ -8,7 +9,6 @@ from src.core.models import (
     HeadlineCheckResult,
     StoryCluster,
     Digest,
-    ContentItem,
 )
 from src.extraction.extractor import ContentExtractor
 from src.nlp.summarizer import TextRankSummarizer

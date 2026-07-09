@@ -32,3 +32,62 @@ transformer:
     learning_rate: 2e-5
     weight_decay: 0.01
     warmup_steps: 100
+
+# TrustBrief-specific configurations
+default_language: "vi"
+
+# Content extraction
+extraction:
+  user_agent: "TrustBrief/1.0"
+  timeout_seconds: 15
+  min_content_length: 50
+  max_content_length: 50000
+
+# Summarization
+summarization:
+  method: "textrank"            # textrank | transformer
+  max_key_points: 5
+  max_summary_sentences: 3
+
+# Topic classification
+topic_classification:
+  method: "tfidf_classifier"    # tfidf_classifier | transformer
+  model_path: "models/topic_classifier.joblib"
+
+# NER
+ner:
+  method: "underthesea"         # underthesea | phobert
+  use_regex_augmentation: true
+
+# Similarity grouping
+similarity:
+  method: "sentence_embeddings"
+  model_name: "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+  threshold: 0.75
+  min_cluster_size: 2
+
+# Scam detection
+scam_detection:
+  use_rules: true
+  use_ml: true
+  ml_model_path: "models/scam_classifier.joblib"
+  risk_thresholds:
+    low: 0.3
+    medium: 0.6
+    high: 0.8
+
+# Misinformation detection
+misinfo_detection:
+  use_heuristics: true
+  use_ml: true
+  ml_model_path: "models/misinfo_classifier.joblib"
+  risk_thresholds:
+    low: 0.3
+    medium: 0.6
+    high: 0.8
+
+# Headline consistency
+headline_check:
+  similarity_threshold: 0.5
+  sentiment_divergence_threshold: 0.4
+

@@ -18,18 +18,12 @@ When convergence reports remaining work, only `tasks -> implement -> validate ->
 ## Requirements
 
 - Python 3.11+
-- `uv`
 - Git
 - GitHub Copilot CLI (`copilot`) for the primary provider
 - Google Antigravity CLI (`agy`) only when using the manual fallback
+- A Python environment/package manager for the host repository, such as Poetry or uv
 
 ## Setup
-
-From the host repository root:
-
-```bash
-uv sync --extra dev
-```
 
 Review `.speckit-harness/config.yaml` and configure deterministic validation for the project. Example:
 
@@ -38,10 +32,10 @@ validation:
   stop_on_failure: false
   commands:
     - name: lint
-      command: npm run lint
+      command: poetry run ruff check .
       timeout_seconds: 300
     - name: target-tests
-      command: npm test
+      command: poetry run pytest tests_unit -q
       timeout_seconds: 900
 ```
 
@@ -49,26 +43,51 @@ Keep validation commands project-specific. The reference artifact intentionally 
 
 ## Run a task
 
+Task IDs are optional. When omitted, the harness generates a readable ID from the task text and timestamp. If the task contains a ticket key such as `STC-4752`, it becomes the prefix.
+
 ```bash
-uv run speckit-harness run TC-123 --task "Automate the login scenarios in the attached manual test case"
+speckit-harness run --task "Implement STC-4752"
+# example generated ID: STC-4752-20261005-133045
 ```
+
+You can still provide an explicit ID:
+
+```bash
+speckit-harness run TC-123 --task "Automate the login scenarios in the attached manual test case"
+```
+
+During execution the CLI prints each workflow stage as it starts and completes, including duration, provider pauses, failures, completion, and the run-data path.
 
 A new run persists state under:
 
 ```text
-.speckit-harness/runs/TC-123/
+.speckit-harness/runs/<task-id>/
+```
+
+When embedded in a Poetry project, prefix commands with `poetry run`, for example:
+
+```bash
+poetry run speckit-harness run --task "Implement STC-4752"
 ```
 
 ## Inspect status
 
+Human-readable status is the default:
+
 ```bash
-uv run speckit-harness status TC-123
+speckit-harness status TC-123
+```
+
+Use JSON for scripts and automation:
+
+```bash
+speckit-harness status TC-123 --json
 ```
 
 ## Resume
 
 ```bash
-uv run speckit-harness resume TC-123
+speckit-harness resume TC-123
 ```
 
 Completed upstream stages are not rerun. An interrupted implementation resumes from `IMPLEMENT` and receives interruption context rather than starting over.
@@ -78,20 +97,20 @@ Completed upstream stages are not rerun. An interrupted implementation resumes f
 Show the current provider:
 
 ```bash
-uv run speckit-harness provider show
+speckit-harness provider show
 ```
 
 Switch to Antigravity:
 
 ```bash
-uv run speckit-harness provider set antigravity
-uv run speckit-harness resume TC-123
+speckit-harness provider set antigravity
+speckit-harness resume TC-123
 ```
 
 Switch back to Copilot:
 
 ```bash
-uv run speckit-harness provider set copilot
+speckit-harness provider set copilot
 ```
 
 Provider switching never resumes a task automatically.
@@ -115,7 +134,7 @@ You can use Copilot's broader `--yolo`/`--allow-all` mode through `extra_args`, 
 ## Run deterministic validation only
 
 ```bash
-uv run speckit-harness validate TC-123
+speckit-harness validate TC-123
 ```
 
 This does not call an LLM.
@@ -123,7 +142,7 @@ This does not call an LLM.
 ## Metrics
 
 ```bash
-uv run speckit-harness metrics TC-123
+speckit-harness metrics TC-123
 ```
 
 Recorded metrics include:
@@ -222,10 +241,10 @@ After the configured number of convergence attempts, unresolved work pauses for 
 ## Tests
 
 ```bash
-uv run pytest tests/harness -v
+python -m pytest tests/harness -v
 ```
 
-The reference implementation includes unit, provider-adapter, workflow, resume, quota-pause, invalidation, and end-to-end fake-provider scenarios.
+The reference implementation includes unit, provider-adapter, workflow, resume, quota-pause, invalidation, progress-rendering, task-ID generation, and end-to-end fake-provider scenarios.
 
 ## Integration checklist
 
@@ -233,7 +252,7 @@ When copying this reference implementation into the actual automation repository
 
 1. Keep `harness/` boundaries unchanged initially.
 2. Copy `.speckit-harness/config.yaml`.
-3. Configure the repository's real lint/build/target-test commands.
+3. Configure the repository's real lint/build/target-test commands using its package manager, for example Poetry.
 4. Confirm where Spec Kit writes `spec.md`, `plan.md`, and `tasks.md`; adjust artifact path mapping if the repository uses feature-number directories instead of task IDs.
 5. Verify `copilot --version` and authentication.
 6. Run one deliberately small smoke task before putting many test cases through the harness.

@@ -1,0 +1,31 @@
+{
+  "workflow_version": 1,
+  "task_id": "TC-123",
+  "status": "running",
+  "provider": "copilot",
+  "current_state": "implement",
+  "completed_states": [
+    "specify",
+    "plan",
+    "tasks"
+  ],
+  "iterations": {
+    "specify": 1,
+    "plan": 1,
+    "tasks": 1,
+    "implement": 0,
+    "validate": 0,
+    "converge": 0
+  },
+  "artifacts": {
+    "spec": "specs/TC-123/spec.md",
+    "plan": "specs/TC-123/plan.md",
+    "tasks": "specs/TC-123/tasks.md"
+  },
+  "artifact_hashes": {
+    "spec": "sha256:<digest>",
+    "plan": "sha256:<digest>",
+    "tasks": "sha256:<digest>"
+  },
+  "last_failure": null
+}

@@ -30,14 +30,15 @@ limits:
 
 validation:
   stop_on_failure: false
-  commands:
-    # Configure for the host repository, for example:
-    # - name: lint
-    #   command: npm run lint
-    #   timeout_seconds: 300
-    # - name: target-tests
-    #   command: npm test
-    #   timeout_seconds: 900
+  commands: []
+  # Example validation commands:
+  # commands:
+  #   - name: lint
+  #     command: poetry run ruff check .
+  #     timeout_seconds: 300
+  #   - name: unit-tests
+  #     command: poetry run pytest tests_unit -q
+  #     timeout_seconds: 900
 
 context:
   use_project_index: true

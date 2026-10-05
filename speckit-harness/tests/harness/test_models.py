@@ -72,3 +72,29 @@ def test_load_config_rejects_missing_required_section(tmp_path: Path):
     path.write_text("version: 1\nprovider: {active: copilot}\n", encoding="utf-8")
     with pytest.raises(ConfigError, match="missing required section"):
         load_config(path)
+
+
+def test_load_config_accepts_null_validation_commands_as_empty_list(tmp_path: Path):
+    path = tmp_path / "config.yaml"
+    path.write_text(
+        """
+version: 1
+provider:
+  active: copilot
+  copilot: {}
+  antigravity: {}
+limits: {}
+validation:
+  stop_on_failure: false
+  commands:
+context: {}
+state:
+  root: .speckit-harness/runs
+logging: {}
+""",
+        encoding="utf-8",
+    )
+
+    config = load_config(path)
+
+    assert config.validation.commands == []

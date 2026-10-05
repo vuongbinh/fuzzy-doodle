@@ -112,7 +112,7 @@ def load_config(path: Path) -> HarnessConfig:
             command=str(item["command"]),
             timeout_seconds=int(item.get("timeout_seconds", 300)),
         )
-        for item in validation_raw.get("commands", [])
+        for item in (validation_raw.get("commands") or [])
     ]
 
     return HarnessConfig(

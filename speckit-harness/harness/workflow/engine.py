@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
+from harness.progress import NullProgress
+
 from harness.artifacts.guards import check_stage_artifacts
 from harness.config import HarnessConfig
 from harness.context.builder import ContextBuilder
@@ -68,6 +70,7 @@ class WorkflowEngine:
         providers: ProviderRegistry,
         context_builder: ContextBuilder,
         validation_runner: ValidationRunnerLike,
+        observer=None,
     ):
         self.project_root = project_root
         self.config = config
@@ -75,6 +78,7 @@ class WorkflowEngine:
         self.providers = providers
         self.context_builder = context_builder
         self.validation_runner = validation_runner
+        self.observer = observer or NullProgress()
         self._metrics_cache: dict[str, MetricsRecorder] = {}
 
     def _run_dir(self, task_id: str) -> Path:
@@ -105,6 +109,7 @@ class WorkflowEngine:
         if self.state_store.exists(task_id):
             raise ValueError(f"task already exists: {task_id}")
         self.create_state(task_id, user_task)
+        self.observer.run_started()
         return self.run_until_pause_or_complete(task_id, user_task=user_task)
 
     def resume(self, task_id: str) -> RunState:
@@ -112,6 +117,7 @@ class WorkflowEngine:
         if state.status in {RunStatus.COMPLETED, RunStatus.FAILED}:
             return state
         state.status = RunStatus.RUNNING
+        self.observer.run_started()
         self._metrics(task_id).record_resume()
         self.state_store.save(state)
         user_task = self._task_text_path(task_id).read_text(encoding="utf-8") if self._task_text_path(task_id).is_file() else None
@@ -212,18 +218,22 @@ class WorkflowEngine:
                 continue
 
             if state.current_state is WorkflowState.VALIDATE:
+                self.observer.stage_started(WorkflowState.VALIDATE, None)
                 results = self.validation_runner.run_all(self.project_root)
                 self._metrics(task_id).record_validation_run(results)
                 summary = summarize_validation(results)
                 self._write_validation_logs(state, results)
                 self._write_validation(state, summary)
                 state.iterations["validate"] = state.iterations.get("validate", 0) + 1
+                validation_duration = sum(result.duration_seconds for result in results)
                 if has_environment_failure(results):
                     state.status = RunStatus.PAUSED_USER
                     state.last_failure = {"type": "environment_failure"}
                     self.state_store.save(state)
                     self._metrics(task_id).finalize(state.status)
+                    self.observer.paused(state)
                     return state
+                self.observer.stage_completed(WorkflowState.VALIDATE, validation_duration)
                 if WorkflowState.VALIDATE not in state.completed_states:
                     state.completed_states.append(WorkflowState.VALIDATE)
                 state.current_state = WorkflowState.CONVERGE
@@ -257,6 +267,7 @@ class WorkflowEngine:
 
             before = capture_workspace_snapshot(self.project_root) if stage is WorkflowState.IMPLEMENT else None
             spec_before = self._spec_snapshot() if stage is WorkflowState.SPECIFY else {}
+            self.observer.stage_started(stage, SKILLS[stage])
             result = provider.execute(
                 skill=SKILLS[stage],
                 prompt=prompt,
@@ -281,6 +292,7 @@ class WorkflowEngine:
                 state.last_failure = {"type": result.failure_type.value if result.failure_type else "provider_failure"}
                 self.state_store.save(state)
                 self._metrics(task_id).finalize(state.status)
+                self.observer.paused(state)
                 return state
 
             if result.status != "success":
@@ -288,6 +300,7 @@ class WorkflowEngine:
                 state.last_failure = {"type": result.failure_type.value if result.failure_type else "provider_failure"}
                 self.state_store.save(state)
                 self._metrics(task_id).finalize(state.status)
+                self.observer.failed(state)
                 return state
 
             if stage in {WorkflowState.SPECIFY, WorkflowState.PLAN, WorkflowState.TASKS, WorkflowState.IMPLEMENT}:
@@ -299,6 +312,7 @@ class WorkflowEngine:
                     state.last_failure = {"type": "artifact_check_failed", "reason": artifact_check.reason}
                     self.state_store.save(state)
                     self._metrics(task_id).finalize(state.status)
+                    self.observer.failed(state)
                     return state
                 state.artifact_hashes.update(artifact_check.hashes)
                 if stage is WorkflowState.IMPLEMENT:
@@ -314,6 +328,7 @@ class WorkflowEngine:
                     state.last_failure = None
                 if stage not in state.completed_states:
                     state.completed_states.append(stage)
+                self.observer.stage_completed(stage, result.duration_seconds or 0.0)
                 state.current_state = next_state(stage)
                 self.state_store.save(state)
                 continue
@@ -326,7 +341,9 @@ class WorkflowEngine:
                     state.last_failure = {"type": FailureType.INVALID_OUTPUT.value, "reason": str(exc)}
                     self.state_store.save(state)
                     self._metrics(task_id).finalize(state.status)
+                    self.observer.failed(state)
                     return state
+                self.observer.stage_completed(stage, result.duration_seconds or 0.0)
                 if stage not in state.completed_states:
                     state.completed_states.append(stage)
                 if outcome is ConvergeOutcome.COMPLETE:
@@ -334,18 +351,21 @@ class WorkflowEngine:
                     state.status = RunStatus.COMPLETED
                     self.state_store.save(state)
                     self._metrics(task_id).finalize(state.status)
+                    self.observer.completed(state)
                     return state
                 if outcome is ConvergeOutcome.BLOCKED:
                     state.status = RunStatus.PAUSED_USER
                     state.last_failure = {"type": "converge_blocked"}
                     self.state_store.save(state)
                     self._metrics(task_id).finalize(state.status)
+                    self.observer.paused(state)
                     return state
                 if state.iterations["converge"] >= self.config.limits.max_convergence_iterations:
                     state.status = RunStatus.PAUSED_USER
                     state.last_failure = {"type": "convergence_limit_reached"}
                     self.state_store.save(state)
                     self._metrics(task_id).finalize(state.status)
+                    self.observer.paused(state)
                     return state
                 state.current_state = WorkflowState.TASKS
                 # Validation/convergence are iteration-local; tasks/implementation will be redone.

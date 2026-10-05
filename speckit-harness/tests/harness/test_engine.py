@@ -110,6 +110,7 @@ def test_environment_failure_pauses_without_converge(tmp_path: Path):
 def test_mutated_spec_invalidates_plan_before_tasks(tmp_path: Path):
     provider = WritingProvider("copilot", tmp_path, ["ok", "ok"])
     engine, store = make_engine(tmp_path, provider)
+    # Manually build a state equivalent to having completed SPECIFY and PLAN.
     state = engine.create_state("TC-123", "Automate login")
     spec_dir = tmp_path / "specs/TC-123"; spec_dir.mkdir(parents=True)
     spec = spec_dir / "spec.md"; plan = spec_dir / "plan.md"
@@ -132,6 +133,7 @@ def test_convergence_limit_pauses_user(tmp_path: Path):
     state = engine.start("TC-123", "Automate login")
     assert state.status is RunStatus.PAUSED_USER
     assert state.last_failure["type"] == "convergence_limit_reached"
+
 
 def test_parse_converge_outcome_does_not_treat_incomplete_as_complete():
     import pytest
@@ -181,3 +183,48 @@ def test_specify_discovers_actual_feature_directory(tmp_path: Path):
     assert state.artifacts["spec"] == "specs/001-login/spec.md"
     assert state.artifacts["plan"] == "specs/001-login/plan.md"
     assert state.artifacts["tasks"] == "specs/001-login/tasks.md"
+
+
+class RecordingObserver:
+    def __init__(self):
+        self.events = []
+
+    def run_started(self):
+        self.events.append(("run_started",))
+
+    def stage_started(self, stage, skill=None):
+        self.events.append(("stage_started", stage, skill))
+
+    def stage_completed(self, stage, duration_seconds):
+        self.events.append(("stage_completed", stage, duration_seconds))
+
+    def paused(self, state):
+        self.events.append(("paused", state.status))
+
+    def completed(self, state):
+        self.events.append(("completed", state.status))
+
+
+def test_engine_emits_progress_events_for_clean_run(tmp_path: Path):
+    provider = WritingProvider("copilot", tmp_path, ["ok", "ok", "ok", "ok", "complete"])
+    observer = RecordingObserver()
+    cfg = config()
+    store = StateStore(tmp_path / cfg.state.root)
+    registry = ProviderRegistry([provider])
+    context = ContextBuilder(tmp_path, cfg, RepositoryIndex())
+    engine = WorkflowEngine(tmp_path, cfg, store, registry, context, StubValidationRunner(), observer=observer)
+
+    state = engine.start("TC-123", "Automate login")
+
+    assert state.status is RunStatus.COMPLETED
+    started = [event for event in observer.events if event[0] == "stage_started"]
+    completed = [event for event in observer.events if event[0] == "stage_completed"]
+    assert [event[1] for event in started] == [
+        WorkflowState.SPECIFY, WorkflowState.PLAN, WorkflowState.TASKS,
+        WorkflowState.IMPLEMENT, WorkflowState.VALIDATE, WorkflowState.CONVERGE,
+    ]
+    assert [event[1] for event in completed] == [
+        WorkflowState.SPECIFY, WorkflowState.PLAN, WorkflowState.TASKS,
+        WorkflowState.IMPLEMENT, WorkflowState.VALIDATE, WorkflowState.CONVERGE,
+    ]
+    assert observer.events[-1] == ("completed", RunStatus.COMPLETED)

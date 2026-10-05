@@ -10,6 +10,13 @@ def test_parser_supports_run_and_provider_commands():
     assert args.task_id == "TC-123"
     assert args.task == "Automate login"
 
+    generated = parser.parse_args(["run", "--task", "Implement STC-4752"])
+    assert generated.task_id is None
+    assert generated.task == "Implement STC-4752"
+
+    status = parser.parse_args(["status", "TC-123", "--json"])
+    assert status.json is True
+
     args = parser.parse_args(["provider", "set", "antigravity"])
     assert args.command == "provider"
     assert args.provider_command == "set"

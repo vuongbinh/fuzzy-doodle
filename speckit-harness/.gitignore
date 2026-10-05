@@ -1,0 +1,8 @@
+.worktrees/
+__pycache__/
+.pytest_cache/
+*.pyc
+.venv/
+.speckit-harness/runs/
+.speckit-harness/cache/
+.speckit-harness/current-provider

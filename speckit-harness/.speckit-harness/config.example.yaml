@@ -1,0 +1,55 @@
+version: 1
+
+workflow:
+  stages:
+    - specify
+    - plan
+    - tasks
+    - implement
+    - validate
+    - converge
+
+provider:
+  active: copilot
+
+  copilot:
+    executable: copilot
+    timeout_seconds: 1800
+    output_format: json
+    no_ask_user: true
+    extra_args: []
+
+  antigravity:
+    enabled: true
+    executable: agy
+    automatic_fallback: false
+
+limits:
+  max_convergence_iterations: 2
+  max_provider_retries: 1
+
+validation:
+  stop_on_failure: false
+  commands:
+    # Configure for the host repository, for example:
+    # - name: lint
+    #   command: npm run lint
+    #   timeout_seconds: 300
+    # - name: target-tests
+    #   command: npm test
+    #   timeout_seconds: 900
+
+context:
+  use_project_index: true
+  include_raw_logs: false
+  max_diagnostic_lines: 80
+
+state:
+  root: .speckit-harness/runs
+
+logging:
+  save_provider_transcript: false
+  redact_env:
+    - API_KEY
+    - TOKEN
+    - PASSWORD

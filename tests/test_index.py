@@ -1,5 +1,5 @@
 from src.graph.rag import document_text, index_pending
-from src.news.store import Article, ArticleStore
+from src.news.store import Article, ArticleStore, article_id
 from src.utils.config import load_config
 from tests.fakes import FakeLLM, add_article, run_rag
 
@@ -66,3 +66,27 @@ def test_embedding_timeout_comes_from_config(config, tmp_path):
 
     assert run_rag(config, tmp_path, FakeLLM(), body) == 123
     assert load_config()["embedding"]["timeout_seconds"] >= 120
+
+
+def test_same_story_under_two_addresses_is_not_a_failure(config, tmp_path):
+    store, llm = ArticleStore(tmp_path / "a.db"), FakeLLM()
+    for slug in ("one", "one-amp"):
+        url = f"https://vnexpress.net/{slug}.html"
+        store.add(
+            Article(
+                article_id(url),
+                url,
+                "Same",
+                "VnExpress",
+                "2026-11-27",
+                "PAIR Alpha -- Beta.",
+            )
+        )
+
+    async def body(rag):
+        return await index_pending(rag, store), await index_pending(rag, store)
+
+    first, second = run_rag(config, tmp_path, llm, body)
+    assert (first.indexed, first.failed, first.duplicates) == (1, 0, 1)
+    assert (second.indexed, second.failed, second.duplicates) == (0, 0, 0)
+    assert store.count("duplicate") == 1

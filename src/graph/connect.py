@@ -14,6 +14,8 @@ from src.news.store import Article, ArticleStore
 
 SENTENCE_BREAK = re.compile(r"(?<=[.!?…])\s+|\n+")
 LISTED_SOURCES = 5
+# Entity types that mean a place, folded. A model may translate the type.
+LOCATION_TYPES = {"location", "geo", "place", "diadiem", "diadanh"}
 
 
 def fold(text: str) -> str:
@@ -44,7 +46,12 @@ def match_entity(query: str, names: Iterable[str]) -> list[str]:
         if exact:
             return sorted(exact)
     folded = fold(wanted)
-    return sorted(n for n in names if _contains(fold(n), folded))
+    by_name = {n: fold(n) for n in names}
+    # Without accents too, the whole name beats names that contain it.
+    exact = sorted(n for n, other in by_name.items() if other == folded)
+    if exact:
+        return exact
+    return sorted(n for n, other in by_name.items() if _contains(other, folded))
 
 
 def build_graph(
@@ -72,6 +79,10 @@ def build_graph(
     return graph
 
 
+def _is_location(kind: str | None) -> bool:
+    return fold(kind or "").replace(" ", "") in LOCATION_TYPES
+
+
 def find_chains(
     graph: networkx.Graph, a: str, b: str, max_chains: int = 3, max_links: int = 4
 ) -> list[list[str]]:
@@ -81,7 +92,7 @@ def find_chains(
     usable = [
         node
         for node, kind in graph.nodes(data="entity_type")
-        if node in (a, b) or (kind or "").casefold() != "location"
+        if node in (a, b) or not _is_location(kind)
     ]
     chains: list[list[str]] = []
     try:

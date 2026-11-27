@@ -208,6 +208,13 @@ class _Model:
         print(self.tracker.summary(self.price))
 
 
+def _report_spend(model: _Model | None) -> None:
+    """Show tokens already used when a command ends early."""
+    if model and model.tracker.calls:
+        model.report()
+        sys.stdout.flush()
+
+
 def _ingest(deps: Deps, model: _Model, limit: int) -> int:
     from src.graph.rag import index_pending
 
@@ -227,6 +234,8 @@ def _ingest(deps: Deps, model: _Model, limit: int) -> int:
     )
     seconds = time.monotonic() - start
     print(f"Indexed: {result.indexed}, failed: {result.failed}")
+    if result.duplicates:
+        print(f"Same text as another article, not indexed: {result.duplicates}")
     for error in result.errors:
         print(f"  {redact(error, model.settings.api_key)}")
     model.report()
@@ -339,11 +348,13 @@ def main(argv: list[str] | None = None, deps: Deps | None = None) -> int:
         print(error, file=sys.stderr)
         return 2
     except KeyboardInterrupt:
+        _report_spend(model)
         hint = " Run ingest again to finish." if args.command == "ingest" else ""
         print(f"Stopped.{hint}", file=sys.stderr)
         return 130
     except Exception as error:
         # No traceback: a provider error can carry the key.
+        _report_spend(model)
         label = "Model request failed" if model and model.failed else "Failed"
         secret = model.settings.api_key if model else ""
         print(f"{label}: {redact(str(error), secret)}", file=sys.stderr)

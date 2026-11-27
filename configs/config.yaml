@@ -37,7 +37,7 @@ graph:
     - Organization: companies, agencies, ministries and groups
     - Location: countries, provinces, cities and places
     - Event: named events and incidents
-    Use only these four types.
+    Use only these four types, and write the type names in English as above.
   query_mode: mix
   max_chains: 3
   max_links: 4

@@ -24,6 +24,7 @@ from src.news.store import Article, ArticleStore
 class IndexResult:
     indexed: int = 0
     failed: int = 0
+    duplicates: int = 0
     errors: list[str] = field(default_factory=list)
 
 
@@ -107,16 +108,19 @@ async def index_pending(rag: LightRAG, store: ArticleStore) -> IndexResult:
     statuses = await rag.aget_docs_by_ids(ids)
     for article_id in ids:
         record = statuses.get(article_id)
-        if record and doc_status_field(record, "status") == DocStatus.PROCESSED:
+        if record is None:
+            # LightRAG keeps no record under our id when the same text is
+            # already indexed. Retrying would never change that.
+            store.set_status(article_id, "duplicate")
+            result.duplicates += 1
+            continue
+        if doc_status_field(record, "status") == DocStatus.PROCESSED:
             store.set_status(article_id, "indexed")
             result.indexed += 1
             continue
         store.set_status(article_id, "failed")
         result.failed += 1
-        if record:
-            error = doc_status_field(record, "error_msg")
-        else:
-            error = "LightRAG did not accept the article."
+        error = doc_status_field(record, "error_msg")
         if error and error not in result.errors:
             result.errors.append(error)
     return result

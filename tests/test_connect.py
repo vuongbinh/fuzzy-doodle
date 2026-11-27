@@ -1,5 +1,7 @@
 import unicodedata
 
+import pytest
+
 from src.graph.connect import build_graph, connect, evidence, find_chains, match_entity
 from src.news.store import ArticleStore
 from tests.fakes import add_article
@@ -96,3 +98,20 @@ def test_ambiguous_name_lists_the_choices(tmp_path):
     assert report == (
         '"omega" matches several entities: Omega Hai; Omega Một. Use the full name.'
     )
+
+
+@pytest.mark.parametrize(
+    "query,wanted",
+    [("Viet Nam", "Việt Nam"), ("ha noi", "Hà Nội")],
+)
+def test_unaccented_name_picks_the_entity_inside_longer_names(query, wanted):
+    names = ["Việt Nam", "Đại sứ quán Việt Nam", "Hà Nội", "UBND Hà Nội"]
+    assert match_entity(query, names) == [wanted]
+
+
+@pytest.mark.parametrize("kind", ["địađiểm", "Địa danh", "geo"])
+def test_chains_skip_locations_named_in_vietnamese(tmp_path, kind):
+    store, nodes, edges = setup(tmp_path)
+    nodes[-1]["entity_type"] = kind
+    graph = build_graph(nodes, edges, store)
+    assert find_chains(graph, "Alpha", "Gamma") == [["Alpha", "Beta", "Gamma"]]

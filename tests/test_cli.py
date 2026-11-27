@@ -196,3 +196,42 @@ def test_slow_first_model_load_does_not_fail_indexing(config, tmp_path, capsys):
     output = capsys.readouterr().out
     assert "Indexed: 1, failed: 0" in output
     assert "Loading the search model" in output
+
+
+def spending(config, tmp_path, then):
+    """Dependencies whose model reports tokens and then behaves as `then`."""
+    d = deps(config, tmp_path)
+
+    def make(cfg, settings, tracker):
+        async def llm(*args, **kwargs):
+            tracker.add_usage({"prompt_tokens": 10, "completion_tokens": 2})
+            return then()
+
+        return llm
+
+    d.llm = make
+    return d
+
+
+def test_spend_is_shown_when_ingest_is_interrupted(
+    config, tmp_path, capsys, monkeypatch
+):
+    async def call_then_stop(rag, store):
+        await rag.llm_model_func("x")
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr("src.graph.rag.index_pending", call_then_stop)
+    assert main(["ingest"], spending(config, tmp_path, lambda: "ok")) == 130
+    assert "1 calls, 10 input + 2 output tokens" in capsys.readouterr().out
+
+
+def test_spend_is_shown_when_a_question_fails(config, tmp_path, capsys):
+    assert main(["ingest"], deps(config, tmp_path)) == 0
+    capsys.readouterr()
+
+    def fail():
+        raise RuntimeError("model went away")
+
+    d = spending(config, tmp_path, fail)
+    assert main(["ask", "Alpha hợp tác với ai?"], d) == 1
+    assert "10 input + 2 output tokens" in capsys.readouterr().out

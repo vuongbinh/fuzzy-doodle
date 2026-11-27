@@ -2,6 +2,8 @@
 
 Date: 2026-11-27. Status: approved 2026-11-27. Amended and approved the same day:
 each user brings their own key and picks the provider and model.
+Changed during the build, after checks on real data: sections 5.3, 5.6 and
+5.7, marked **(changed)**.
 
 Items marked **(proposed)** were filled in by the assistant and are open to change.
 
@@ -134,7 +136,10 @@ the question.
 - Our own article store under `data/` holds: stable id, URL without tracking
   parameters, title, outlet, publish date, text, and status (pending, indexed,
   failed).
-- The same URL is never added twice. Items with very little text are skipped.
+- The same URL is never added twice. Items with very little text are skipped
+  and not downloaded again **(changed)**.
+- An article whose text is already indexed under another address gets the
+  status duplicate instead of failing on every run **(changed)**.
 
 ### 5.4 Indexing
 
@@ -180,15 +185,22 @@ the question.
 - Similarity search can return unrelated material, so also instruct the model to
   answer only from the retrieved articles and to say when they do not cover the
   question.
-- Code builds the source list (title, outlet, date, URL) from the retrieved
-  material. Label it as the articles retrieved for the answer: it does not prove
-  each sentence of the answer.
+- **(changed)** If no article text reaches a similarity of 0.3 to the question,
+  say it is not covered without calling the model. The graph matches almost any
+  question, so it cannot decide this.
+- **(changed)** The model replies with a fixed code when the retrieved material
+  does not answer the question; show "not covered" and no sources.
+- **(changed)** Code builds the source list (title, outlet, date, URL): at most 5
+  articles that reach that similarity, closest first. An article that reached
+  the answer only through the graph is not listed. The list does not prove each
+  sentence of the answer.
 
 ### 5.7 Connecting
 
-- Match each name against graph entities, ignoring case and accents, including
-  names that contain it. An exact match with accents wins. Otherwise, if several
-  entities match, list them and stop. If none match, say so.
+- **(changed)** Match each name against graph entities. An exact match with
+  accents wins, then a whole name ignoring accents and case, then names that
+  contain it. If several entities match at that step, list up to 10 and stop. If
+  none match, say so.
 - Find up to 3 shortest chains of at most 4 links **(proposed)**.
 - Do not route a chain through a location, since places such as "Việt Nam" would
   link almost everything. A location can still be an end point **(proposed)**.

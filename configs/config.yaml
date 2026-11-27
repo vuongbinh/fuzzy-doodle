@@ -19,6 +19,9 @@ collect:
 llm:
   max_tokens: 8192
   ollama_num_ctx: 32768
+  # How long LightRAG waits for one request (it allows twice this in all).
+  # Lower it to hear sooner about a provider that hangs; local models are slow.
+  timeout_seconds: 240
   prices:
     anthropic/claude-haiku-5-5: [0.10, 0.50]
 
@@ -42,3 +45,8 @@ graph:
   max_chains: 3
   max_links: 4
   max_evidence: 2
+  # `ask` answers only when some article text is at least this similar to the
+  # question, and lists those articles. Measured for the embedding model above:
+  # unrelated questions reached 0.22, related ones 0.41 and more.
+  min_relevance: 0.3
+  max_sources: 5

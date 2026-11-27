@@ -63,6 +63,8 @@ class ArticleStore:
             "outlet TEXT NOT NULL, published TEXT NOT NULL, text TEXT NOT NULL, "
             "status TEXT NOT NULL)"
         )
+        # Pages with too little text, so they are not downloaded again.
+        self._db.execute("CREATE TABLE IF NOT EXISTS skipped (id TEXT PRIMARY KEY)")
         self._db.commit()
 
     def add(self, article: Article) -> bool:
@@ -82,6 +84,18 @@ class ArticleStore:
 
     def has_url(self, url: str) -> bool:
         return self.get(article_id(url)) is not None
+
+    def mark_skipped(self, url: str) -> None:
+        with self._db:
+            self._db.execute(
+                "INSERT OR IGNORE INTO skipped (id) VALUES (?)", (article_id(url),)
+            )
+
+    def is_skipped(self, url: str) -> bool:
+        row = self._db.execute(
+            "SELECT 1 FROM skipped WHERE id = ?", (article_id(url),)
+        ).fetchone()
+        return row is not None
 
     def by_status(self, *statuses: str) -> list[Article]:
         marks = ", ".join("?" for _ in statuses)

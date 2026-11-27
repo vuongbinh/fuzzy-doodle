@@ -1,15 +1,24 @@
 """Answering a question, with sources looked up by code."""
 
 import re
+import unicodedata
 from dataclasses import dataclass, field
 
 from lightrag import LightRAG, QueryParam
-from lightrag.constants import GRAPH_FIELD_SEP
-from lightrag.query_validation import EmptyQueryError, RAGQueryTooShortError
+from lightrag.query_validation import (
+    EmptyQueryError,
+    RAGQueryTooShortError,
+    validate_rag_query,
+)
 
 from src.news.store import Article, ArticleStore
 
-NOT_COVERED = "No indexed article covers this question."
+NOT_COVERED = (
+    "No indexed article covers this question. Try naming a person, place or topic."
+)
+# What the model is told to reply when the articles do not answer.
+DECLINED = "NOT_COVERED"
+CANDIDATE_CHUNKS = 40
 TOO_SHORT = "The question is too short. Please add a few more words."
 
 # LightRAG fills in the three placeholders. Do not add other braces.
@@ -17,7 +26,8 @@ ANSWER_PROMPT = """You answer questions about Vietnamese news.
 
 Rules:
 - Answer only from the context below. Never use your own knowledge.
-- If the context does not cover the question, say so clearly and stop.
+- If the context does not answer the question, reply with exactly NOT_COVERED
+  and nothing else.
 - Reply in the language of the question.
 - Use the publication dates in the articles to put events in order.
 - Write no references section, links or citation numbers.
@@ -60,30 +70,53 @@ def clean_answer(text: str) -> str:
     return text.strip()
 
 
-def collect_sources(data: dict, store: ArticleStore) -> list[Article]:
-    """Stored articles behind the retrieved material, most direct first."""
+async def relevant_sources(
+    rag: LightRAG,
+    store: ArticleStore,
+    question: str,
+    min_relevance: float,
+    max_sources: int,
+) -> list[Article]:
+    """Stored articles whose text is close to the question, closest first.
+
+    The graph matches almost any question to something, so it cannot tell
+    whether the articles cover it. The article text can.
+    """
+    hits = await rag.chunks_vdb.query(question, top_k=CANDIDATE_CHUNKS)
     sources: dict[str, Article] = {}
-    for kind in ("references", "entities", "relationships"):
-        for record in data.get(kind, []):
-            for article_id in (record.get("file_path") or "").split(GRAPH_FIELD_SEP):
-                article = store.get(article_id)
-                if article:
-                    sources.setdefault(article_id, article)
+    for hit in sorted(hits, key=lambda hit: hit["distance"], reverse=True):
+        if hit["distance"] < min_relevance or len(sources) == max_sources:
+            break
+        article = store.get(hit.get("file_path") or "")
+        if article:
+            sources.setdefault(article.id, article)
     return list(sources.values())
 
 
 async def ask(
-    rag: LightRAG, store: ArticleStore, question: str, mode: str = "mix"
+    rag: LightRAG,
+    store: ArticleStore,
+    question: str,
+    mode: str = "mix",
+    min_relevance: float = 0.3,
+    max_sources: int = 5,
 ) -> Answer:
-    param = QueryParam(mode=mode, enable_rerank=False, stream=False)
+    question = unicodedata.normalize("NFC", question)
     try:
-        result = await rag.aquery_llm(question, param, system_prompt=ANSWER_PROMPT)
+        validate_rag_query(question)
     except (RAGQueryTooShortError, EmptyQueryError):
         return Answer(False, TOO_SHORT)
+    sources = await relevant_sources(rag, store, question, min_relevance, max_sources)
+    if not sources:
+        return Answer(False, NOT_COVERED)
+    param = QueryParam(mode=mode, enable_rerank=False, stream=False)
+    result = await rag.aquery_llm(question, param, system_prompt=ANSWER_PROMPT)
     if result.get("status") != "success":
         return Answer(False, NOT_COVERED)
-    sources = collect_sources(result.get("data", {}), store)
-    text = clean_answer(result.get("llm_response", {}).get("content") or "")
-    if not sources or not text:
+    content = result.get("llm_response", {}).get("content") or ""
+    if content.lstrip(" \t\r\n*#`\"'_>-").startswith(DECLINED):
+        return Answer(False, NOT_COVERED)
+    text = clean_answer(content)
+    if not text:
         return Answer(False, NOT_COVERED)
     return Answer(True, text, sources)

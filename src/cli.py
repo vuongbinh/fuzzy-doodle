@@ -12,6 +12,7 @@ import logging
 import os
 import sys
 import time
+import unicodedata
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -35,7 +36,7 @@ from src.utils.config import load_config
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 NOTHING_INDEXED = "Nothing indexed yet. Run ingest first."
-SETUP_HINT = 'Run "uv run python main.py setup" in a terminal.'
+SETUP_HINT = 'Run "uv run python main.py setup" in PowerShell or Windows Terminal.'
 DEBUG_VAR = "NEWSGRAPH_DEBUG"
 QUIETED_LOGGERS = (
     "httpx",
@@ -124,11 +125,19 @@ def _quiet_libraries() -> None:
             logging.getLogger(name).setLevel(logging.CRITICAL)
 
 
+def printable(text: str) -> str:
+    """Text from articles or a model, without terminal control characters."""
+    return "".join(c for c in text if c in "\n\t" or unicodedata.category(c) != "Cc")
+
+
 def _store(deps: Deps) -> ArticleStore:
     return ArticleStore(Path(deps.config["data_dir"]) / "articles.db")
 
 
 def _setup(deps: Deps) -> None:
+    if not deps.interactive:
+        raise SetupFailed(f"Setup has to ask you questions. {SETUP_HINT}")
+
     def test(settings: ModelSettings) -> None:
         from src.graph.models import UsageTracker
 
@@ -138,7 +147,7 @@ def _setup(deps: Deps) -> None:
     try:
         run_setup(deps.env, deps.env_file, deps.ask, deps.ask_secret, print, test)
     except EOFError:
-        raise SetupFailed("Setup cancelled.") from None
+        raise SetupFailed(f"Setup cancelled. {SETUP_HINT}") from None
 
 
 def _settings(deps: Deps) -> ModelSettings:
@@ -237,7 +246,7 @@ def _ingest(deps: Deps, model: _Model, limit: int) -> int:
     if result.duplicates:
         print(f"Same text as another article, not indexed: {result.duplicates}")
     for error in result.errors:
-        print(f"  {redact(error, model.settings.api_key)}")
+        print(printable(f"  {redact(error, model.settings.api_key)}"))
     model.report()
     if result.indexed:
         cost = model.tracker.cost(model.price)
@@ -250,21 +259,29 @@ def _ask(deps: Deps, model: _Model, question: str) -> int:
     from src.graph.ask import ask
 
     store = _store(deps)
-    mode = deps.config["graph"]["query_mode"]
+    options = deps.config["graph"]
     answer = asyncio.run(
         _with_rag(
             deps,
             model,
             model.settings.model,
-            lambda rag: ask(rag, store, question, mode),
+            lambda rag: ask(
+                rag,
+                store,
+                question,
+                options["query_mode"],
+                options["min_relevance"],
+                options["max_sources"],
+            ),
         )
     )
-    print(answer.text)
+    print(printable(answer.text))
     if answer.sources:
         print("\nArticles retrieved for this answer:")
         for article in answer.sources:
             published = article.published or "date unknown"
-            print(f"- {article.title} ({article.outlet}, {published}) {article.url}")
+            line = f"- {article.title} ({article.outlet}, {published}) {article.url}"
+            print(printable(line))
     print()
     model.report()
     return 0
@@ -296,7 +313,7 @@ def _connect(deps: Deps, query_a: str, query_b: str) -> int:
         )
 
     report = asyncio.run(_with_rag(deps, no_model, "none", body, load_embedding=False))
-    print(report)
+    print(printable(report))
     return 0
 
 
@@ -357,7 +374,8 @@ def main(argv: list[str] | None = None, deps: Deps | None = None) -> int:
         _report_spend(model)
         label = "Model request failed" if model and model.failed else "Failed"
         secret = model.settings.api_key if model else ""
-        print(f"{label}: {redact(str(error), secret)}", file=sys.stderr)
+        message = printable(redact(str(error), secret))
+        print(f"{label}: {message}", file=sys.stderr)
         if os.environ.get(DEBUG_VAR):
             raise
         return 1

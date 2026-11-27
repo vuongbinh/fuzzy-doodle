@@ -14,6 +14,7 @@ from src.news.store import Article, ArticleStore
 
 SENTENCE_BREAK = re.compile(r"(?<=[.!?…])\s+|\n+")
 LISTED_SOURCES = 5
+LISTED_MATCHES = 10
 # Entity types that mean a place, folded. A model may translate the type.
 LOCATION_TYPES = {"location", "geo", "place", "diadiem", "diadanh"}
 
@@ -168,7 +169,9 @@ def connect(
         if not matches:
             return f'No entity matches "{query}".'
         if len(matches) > 1:
-            choices = "; ".join(matches)
+            choices = "; ".join(matches[:LISTED_MATCHES])
+            if len(matches) > LISTED_MATCHES:
+                choices += f"; and {len(matches) - LISTED_MATCHES} more"
             return f'"{query}" matches several entities: {choices}. Use the full name.'
         ends.append(matches[0])
     a, b = ends

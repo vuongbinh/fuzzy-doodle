@@ -90,3 +90,24 @@ def test_same_story_under_two_addresses_is_not_a_failure(config, tmp_path):
     assert (first.indexed, first.failed, first.duplicates) == (1, 0, 1)
     assert (second.indexed, second.failed, second.duplicates) == (0, 0, 0)
     assert store.count("duplicate") == 1
+
+
+def test_one_failure_cause_is_reported_once(config, tmp_path):
+    store, llm = ArticleStore(tmp_path / "a.db"), FakeLLM()
+    for number in range(3):
+        add_article(store, f"n{number}", f"PAIR Alpha -- Beta{number}.")
+    llm.fail = True
+    result = run_rag(config, tmp_path, llm, lambda rag: index_pending(rag, store))
+    assert result.failed == 3
+    assert len(result.errors) == 1, result.errors
+    assert "401" in result.errors[0] and "3 articles" in result.errors[0]
+    assert "chunk-" not in result.errors[0]
+
+
+def test_model_timeout_comes_from_config(config, tmp_path):
+    config["llm"]["timeout_seconds"] = 77
+
+    async def body(rag):
+        return rag.default_llm_timeout
+
+    assert run_rag(config, tmp_path, FakeLLM(), body) == 77

@@ -4,6 +4,8 @@ The retry request below uses LightRAG internals, which is why its version is
 pinned.
 """
 
+import re
+from collections import Counter
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
@@ -18,6 +20,9 @@ from lightrag.utils import EmbeddingFunc, Tokenizer
 from lightrag.utils_pipeline import doc_status_field
 
 from src.news.store import Article, ArticleStore
+
+# LightRAG starts an error with the chunk it happened in.
+CHUNK_PREFIX = re.compile(r"C\[\d+/\d+\]: |art-[0-9a-f]{20}-chunk-\d+: ")
 
 
 @dataclass
@@ -46,6 +51,7 @@ async def open_rag(
         embedding_func=embedding_func,
         embedding_batch_num=config["embedding"]["batch_size"],
         default_embedding_timeout=config["embedding"]["timeout_seconds"],
+        default_llm_timeout=config["llm"]["timeout_seconds"],
         addon_params={
             "language": config["graph"]["language"],
             "entity_types_guidance": config["graph"]["entity_types"],
@@ -106,6 +112,7 @@ async def index_pending(rag: LightRAG, store: ArticleStore) -> IndexResult:
     await rag.apipeline_process_enqueue_documents()
 
     statuses = await rag.aget_docs_by_ids(ids)
+    causes: Counter[str] = Counter()
     for article_id in ids:
         record = statuses.get(article_id)
         if record is None:
@@ -121,6 +128,10 @@ async def index_pending(rag: LightRAG, store: ArticleStore) -> IndexResult:
         store.set_status(article_id, "failed")
         result.failed += 1
         error = doc_status_field(record, "error_msg")
-        if error and error not in result.errors:
-            result.errors.append(error)
+        if error:
+            causes[CHUNK_PREFIX.sub("", error)] += 1
+    result.errors = [
+        cause if count == 1 else f"{cause} ({count} articles)"
+        for cause, count in causes.items()
+    ]
     return result

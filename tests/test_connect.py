@@ -115,3 +115,11 @@ def test_chains_skip_locations_named_in_vietnamese(tmp_path, kind):
     nodes[-1]["entity_type"] = kind
     graph = build_graph(nodes, edges, store)
     assert find_chains(graph, "Alpha", "Gamma") == [["Alpha", "Beta", "Gamma"]]
+
+
+def test_long_list_of_matches_is_cut(tmp_path):
+    store, nodes, edges = setup(tmp_path)
+    nodes += [{"id": f"Omega {number:02}"} for number in range(14)]
+    report = connect(nodes, edges, store, "omega", "Alpha")
+    assert "Omega 09" in report and "Omega 10" not in report
+    assert "and 4 more" in report

@@ -61,6 +61,7 @@ def test_setup_command_saves_settings(config, tmp_path, capsys):
     d = deps(config, tmp_path, env={})
     answers = iter(["openai", "some-model"])
     d.ask, d.ask_secret = lambda p: next(answers), lambda p: "sk-typed"
+    d.interactive = True
     assert main(["setup"], d) == 0
     saved = (tmp_path / ".env").read_text(encoding="utf-8")
     assert "some-model" in saved
@@ -71,6 +72,7 @@ def test_failed_setup_hides_the_key(config, tmp_path, capsys):
         raise RuntimeError("bad key sk-typed")
 
     d = deps(config, tmp_path, env={}, llm=refuse)
+    d.interactive = True
     answers = iter(["1", ""])
     d.ask, d.ask_secret = lambda p: next(answers), lambda p: "sk-typed"
     assert main(["setup"], d) == 2
@@ -235,3 +237,38 @@ def test_spend_is_shown_when_a_question_fails(config, tmp_path, capsys):
     d = spending(config, tmp_path, fail)
     assert main(["ask", "Alpha hợp tác với ai?"], d) == 1
     assert "10 input + 2 output tokens" in capsys.readouterr().out
+
+
+def test_setup_needs_a_terminal(config, tmp_path, capsys):
+    assert main(["setup"], deps(config, tmp_path, env={})) == 2
+    assert "PowerShell" in capsys.readouterr().err
+    assert not (tmp_path / ".env").exists()
+
+
+def test_setup_with_no_input_says_what_to_do(config, tmp_path, capsys):
+    d = deps(config, tmp_path, env={})
+
+    def closed(prompt):
+        raise EOFError
+
+    d.interactive, d.ask = True, closed
+    assert main(["setup"], d) == 2
+    assert "PowerShell" in capsys.readouterr().err
+
+
+def test_control_characters_are_not_sent_to_the_terminal(config, tmp_path, capsys):
+    assert main(["ingest"], deps(config, tmp_path)) == 0
+    capsys.readouterr()
+    llm = FakeLLM("Alpha \x1b]0;title\x07 và\x9b Beta\nDòng hai")
+    assert main(["ask", "Alpha là gì?"], deps(config, tmp_path, llm=llm)) == 0
+    output = capsys.readouterr().out
+    assert "Dòng hai" in output
+    assert not {"\x1b", "\x07", "\x9b"} & set(output)
+
+
+def test_relevance_limit_comes_from_config(config, tmp_path, capsys):
+    assert main(["ingest"], deps(config, tmp_path)) == 0
+    capsys.readouterr()
+    config["graph"]["min_relevance"] = 1.01
+    assert main(["ask", "Alpha là gì?"], deps(config, tmp_path)) == 0
+    assert "No indexed article covers" in capsys.readouterr().out

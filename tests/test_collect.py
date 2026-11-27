@@ -1,3 +1,5 @@
+import logging
+
 import httpx
 import pytest
 
@@ -129,8 +131,11 @@ def test_collect_limit_round_robin_failures_and_rerun(tmp_path):
     assert (first.added, first.failed, first.skipped) == (2, 1, 1)
     assert [a.title for a in store.by_status("pending")] == ["b1", "b2"]
     assert waits == [1.0] * 5
+    waits.clear()
     second = run(10)
-    assert (second.added, second.failed, second.skipped) == (2, 1, 1)
+    # The short page is remembered and not downloaded again.
+    assert (second.added, second.failed, second.skipped) == (2, 1, 0)
+    assert len(waits) == 4
     assert run(10).added == 0 and store.count() == 4
 
 
@@ -156,3 +161,26 @@ def test_broken_feed_does_not_stop_the_others(tmp_path):
         lambda html: None,
     )
     assert (result.added, result.skipped, result.failed) == (0, 1, 1)
+
+
+def unreachable(host, port, *args, **kwargs):
+    raise OSError("no network")
+
+
+@pytest.mark.parametrize(
+    "url,resolve,message",
+    [
+        ("https://vnexpress.net/a", unreachable, "Could not resolve"),
+        ("https://evil.example/a", public, "Refused address"),
+        ("https://vnexpress.net/a", private, "Refused address"),
+    ],
+)
+def test_download_says_why_it_did_not_fetch(url, resolve, message, caplog):
+    logger = logging.getLogger("news.fetch")
+    logger.addHandler(caplog.handler)
+    try:
+        client = mock_client(lambda request: httpx.Response(200))
+        assert download(url, DOMAINS, client, 100, resolve) is None
+    finally:
+        logger.removeHandler(caplog.handler)
+    assert message in caplog.text

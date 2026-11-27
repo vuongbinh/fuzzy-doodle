@@ -56,23 +56,33 @@ def parse_feed(xml: bytes, outlet: str, domains: tuple[str, ...]) -> list[FeedIt
     return items
 
 
-def is_allowed_url(
-    url: str, domains: Iterable[str], resolve: Callable = socket.getaddrinfo
-) -> bool:
-    """True for a web address on one of the domains that resolves publicly."""
+def _problem(url: str, domains: Iterable[str], resolve: Callable) -> str | None:
+    """Why this address must not or cannot be fetched, or None if it can."""
     try:
         parts = urlsplit(url)
         host, port = parts.hostname, parts.port
         if parts.scheme not in ("http", "https") or not host:
-            return False
+            return "Refused address"
         if not any(host == d or host.endswith(f".{d}") for d in domains):
-            return False
-        addresses = [info[4][0] for info in resolve(host, port)]
-        return bool(addresses) and all(
+            return "Refused address"
+        try:
+            addresses = [info[4][0] for info in resolve(host, port)]
+        except OSError:
+            return "Could not resolve"
+        if addresses and all(
             ipaddress.ip_address(address).is_global for address in addresses
-        )
-    except (OSError, ValueError):
-        return False
+        ):
+            return None
+    except ValueError:
+        pass
+    return "Refused address"
+
+
+def is_allowed_url(
+    url: str, domains: Iterable[str], resolve: Callable = socket.getaddrinfo
+) -> bool:
+    """True for a web address on one of the domains that resolves publicly."""
+    return _problem(url, domains, resolve) is None
 
 
 def download(
@@ -87,8 +97,9 @@ def download(
     Redirects are followed by hand so that every address is checked.
     """
     for _ in range(MAX_REDIRECTS + 1):
-        if not is_allowed_url(url, domains, resolve):
-            logger.warning(f"Refused address: {url}")
+        problem = _problem(url, domains, resolve)
+        if problem:
+            logger.warning(f"{problem}: {url}")
             return None
         try:
             with client.stream("GET", url, follow_redirects=False) as response:

@@ -31,10 +31,15 @@ uv run python main.py connect "Name A" "Name B"
 ```
 
 `setup` also runs on its own the first time you use `ingest` or `ask`. It tests
-the connection with one short request before saving anything.
+the connection with one short request before saving anything. Run it in
+PowerShell or Windows Terminal: it needs to prompt you and hide your key.
 
-`ask` prints the answer, then the articles retrieved for it. Those articles are
-what the model was given; they do not prove each sentence of the answer.
+`ask` answers only when some article text is close enough to the question,
+and then lists up to 5 of the closest articles. They show where to read; they do
+not prove each sentence of the answer, which may also draw on the graph. If no
+article is close enough, no model is called. Ask about a person, place or topic:
+a very broad question such as "what is the latest news?" matches nothing.
+`graph.min_relevance` and `graph.max_sources` in `configs/config.yaml` tune this.
 
 `connect` shows chains of links between two entities. Names ignore case and
 accents. Links have no direction, and a quoted sentence naming both ends does
@@ -72,6 +77,9 @@ models listed under `llm.prices` in `configs/config.yaml`.
 Small local models, and models that spend their output on reasoning, may extract
 few or wrong links. Changing the model keeps the graph already built; only new
 articles use the new one.
+
+If a provider hangs instead of refusing, lower `llm.timeout_seconds` in
+`configs/config.yaml`.
 
 Set `NEWSGRAPH_DEBUG=1` to see library logs and full errors. Debug output may
 include sensitive request details, so check it before sharing.

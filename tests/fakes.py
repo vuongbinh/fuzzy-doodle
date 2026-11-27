@@ -70,11 +70,30 @@ def add_article(store, slug, text):
     return article_id(url)
 
 
-def run_rag(config, tmp_path, llm, body):
+def run_rag(config, tmp_path, llm, body, embedding=fake_embedding):
     async def main():
         async with open_rag(
-            config, tmp_path / "rag", llm, fake_embedding, fake_tokenizer()
+            config, tmp_path / "rag", llm, embedding, fake_tokenizer()
         ) as rag:
             return await body(rag)
 
     return asyncio.run(main())
+
+
+TOPICS = ("alpha", "gamma", "fermat")
+
+
+async def _embed_topics(texts):
+    """Texts are similar only when they mention the same topic."""
+    rows = [
+        [float(topic in text.lower()) for topic in TOPICS]
+        + [0.0] * (31 - len(TOPICS))
+        + [0.05]
+        for text in texts
+    ]
+    return np.array(rows, dtype=np.float32)
+
+
+topic_embedding = EmbeddingFunc(
+    embedding_dim=32, max_token_size=8192, func=_embed_topics, model_name="topics"
+)

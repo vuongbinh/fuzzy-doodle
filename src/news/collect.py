@@ -74,7 +74,7 @@ def collect(
     for item in in_turn:
         if result.added >= limit:
             break
-        if store.has_url(item.url):
+        if store.has_url(item.url) or store.is_skipped(item.url):
             continue
         body = request(item.url, item.domains)
         if body is None:
@@ -87,6 +87,7 @@ def collect(
             result.failed += 1
             continue
         if extracted is None or len(extracted[0]) < min_chars:
+            store.mark_skipped(item.url)
             result.skipped += 1
             continue
         text, title, date = extracted

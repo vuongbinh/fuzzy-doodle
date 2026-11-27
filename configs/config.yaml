@@ -1,34 +1,42 @@
-# General Project Settings
-seed: 42
-data_dir: "data"
-raw_data_path: "data/raw/sample_dataset.csv"
-models_dir: "models"
+data_dir: data
 
+feeds:
+  - outlet: VnExpress
+    url: https://vnexpress.net/rss/tin-moi-nhat.rss
+    domains: [vnexpress.net]
+  - outlet: Tuổi Trẻ
+    url: https://tuoitre.vn/rss/tin-moi-nhat.rss
+    domains: [tuoitre.vn]
 
-# Text Preprocessing Configurations
-preprocessing:
-  lowercase: true
-  remove_punctuation: true
-  use_vietnamese_segmentation: true
+collect:
+  default_limit: 20
+  min_chars: 200
+  delay_seconds: 1.0
+  timeout_seconds: 15
+  max_bytes: 5000000
+  user_agent: newsgraph/0.1
 
-# Traditional Machine Learning Baseline (TF-IDF + Ridge/Logistic Regression)
-baseline:
-  model_type: "ridge" # Options: logistic_regression, ridge
-  vectorizer:
-    ngram_range: [1, 2]
-    max_features: 10000
-    min_df: 2
-  hyperparams:
-    alpha: 1.0 # Ridge alpha / LogReg C reciprocal
-    max_iter: 1000
+llm:
+  max_tokens: 8192
+  ollama_num_ctx: 32768
+  prices:
+    anthropic/claude-haiku-5-5: [0.10, 0.50]
 
-# Deep Learning Transformer Configuration (Hugging Face)
-transformer:
-  model_name_or_path: "distilbert-base-multilingual-cased" # Lightweight multilingual model suitable for Vietnamese & English
-  num_labels: 2
-  training:
-    epochs: 3
-    batch_size: 16
-    learning_rate: 2e-5
-    weight_decay: 0.01
-    warmup_steps: 100
+embedding:
+  model: AITeamVN/Vietnamese_Embedding
+  dim: 1024
+  max_tokens: 2048
+  batch_size: 8
+
+graph:
+  language: Vietnamese
+  entity_types: |
+    - Person: named people
+    - Organization: companies, agencies, ministries and groups
+    - Location: countries, provinces, cities and places
+    - Event: named events and incidents
+    Use only these four types.
+  query_mode: mix
+  max_chains: 3
+  max_links: 4
+  max_evidence: 2

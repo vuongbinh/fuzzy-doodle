@@ -1,23 +1,40 @@
 [project]
 name = "fuzzy-doodle"
 version = "0.1.0"
-description = "Add your description here"
+description = "Vietnamese news RAG and knowledge graph"
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
-    "datasets>=5.0.0",
-    "joblib>=1.5.3",
-    "numpy>=2.5.1",
-    "pandas>=3.0.3",
-    "pyyaml>=6.0.3",
-    "scikit-learn>=1.9.0",
-    "torch>=2.12.1",
-    "transformers>=5.13.0",
-    "underthesea>=9.5.0",
+    "anthropic",
+    "httpx",
+    "lightrag-hku==1.5.8",
+    "networkx",
+    "numpy",
+    "ollama",
+    "openai",
+    "python-dotenv",
+    "pyyaml",
+    "sentence-transformers",
+    "torch",
+    "trafilatura",
 ]
 
 [dependency-groups]
 dev = [
-    "pytest>=9.1.1",
-    "ruff>=0.15.20",
+    "pytest",
+    "ruff",
 ]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+addopts = "-m 'not live'"
+markers = ["live: calls a real model and real news sites"]
+
+[[tool.uv.index]]
+name = "pytorch-cu130"
+url = "https://download.pytorch.org/whl/cu130"
+explicit = true
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cu130", marker = "sys_platform == 'win32'" }]

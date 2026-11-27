@@ -2,6 +2,7 @@ import os
 from typing import Any, Dict
 import yaml
 
+
 def load_config(config_path: str = "configs/config.yaml") -> Dict[str, Any]:
     """Loads configuration dictionary from a YAML file.
 
@@ -14,7 +15,9 @@ def load_config(config_path: str = "configs/config.yaml") -> Dict[str, Any]:
         if os.path.exists(fallback_path):
             config_path = fallback_path
         else:
-            raise FileNotFoundError(f"Config file not found at {config_path} or {fallback_path}")
+            raise FileNotFoundError(
+                f"Config file not found at {config_path} or {fallback_path}"
+            )
 
     with open(config_path, "r", encoding="utf-8") as f:
         config = yaml.safe_load(f)

@@ -1,15 +1,36 @@
 # fuzzy-doodle
-Just do what we want <3>
 
-## NLP Project Ideas for University Research
+Vietnamese news RAG and knowledge graph. It collects articles from Vietnamese
+news feeds, builds a knowledge graph from them with
+[LightRAG](https://github.com/HKUDS/LightRAG), answers questions with sources,
+and shows the chain of links between two people or organisations.
 
-1. **Fake News Detection for Local Languages** – Build a classifier that detects misinformation in Vietnamese news and social posts.
-2. **Vietnamese Sentiment Analysis for Product Reviews** – Analyze customer sentiment and compare model performance across domains.
-3. **Automatic Essay Scoring Assistant** – Create an NLP system that gives rubric-based feedback for student essays.
-4. **Vietnamese Question Answering over University Knowledge Base** – Build a QA chatbot that answers policy and course questions.
-5. **Abstractive Summarization for Academic Papers** – Generate concise summaries of research articles using transformer models.
-6. **Code-Mixed Text Normalization (Vietnamese-English)** – Normalize social media text with mixed languages before downstream tasks.
-7. **Hate Speech and Toxic Comment Detection** – Detect harmful language in online communities with explainable outputs.
-8. **Speech-to-Text Error Correction with Language Models** – Improve ASR transcripts using context-aware NLP correction.
-9. **Named Entity Recognition for Healthcare Records** – Extract diseases, medications, and procedures from de-identified medical notes.
-10. **Low-Resource Machine Translation for Ethnic Minority Languages** – Explore transfer learning and data augmentation for better translation quality.
+## Setup
+
+```bash
+uv sync
+```
+
+You need your own language model: an Anthropic, OpenAI or Google Gemini API key,
+a local Ollama, or any OpenAI-compatible service. No key ships with this
+project.
+
+Article text and your questions are sent to the provider you choose. With
+Ollama they stay on your computer.
+
+Search embeddings run locally (`AITeamVN/Vietnamese_Embedding`, downloaded on
+first use). A CUDA GPU is used when available.
+
+## News sources
+
+VnExpress offers its RSS feeds free to individuals and non-profit
+organisations, requires the source to be shown, and may ask you to stop. Do not
+use them commercially. Check each other outlet's terms before adding it.
+
+## Development
+
+```bash
+uv run pytest
+uv run ruff check .
+uv run ruff format --check .
+```

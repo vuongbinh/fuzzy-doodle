@@ -29,6 +29,7 @@ dev = [
 pythonpath = ["."]
 testpaths = ["tests"]
 addopts = "-m 'not live'"
+filterwarnings = ["ignore:SOCKS support in urllib3"]
 markers = ["live: calls a real model and real news sites"]
 
 [[tool.uv.index]]

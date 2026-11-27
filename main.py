@@ -1,4 +1,4 @@
-from src.pipelines.run_baseline import main
+from src.cli import main
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

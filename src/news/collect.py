@@ -2,11 +2,16 @@
 
 import json
 import time
+import warnings
 from collections.abc import Callable
 from dataclasses import dataclass
 from itertools import zip_longest
 
-import trafilatura
+
+with warnings.catch_warnings():
+    # urllib3 warns on import about SOCKS proxies, which are not used here.
+    warnings.filterwarnings("ignore", message="SOCKS support")
+    import trafilatura
 
 from src.news.fetch import FeedItem, parse_feed
 from src.news.store import Article, ArticleStore, article_id, canonical_url

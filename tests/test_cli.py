@@ -1,0 +1,165 @@
+import logging
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from src.cli import Deps, default_deps, main
+from src.news.collect import CollectResult
+from tests.fakes import FakeLLM, add_article, fake_embedding, fake_tokenizer
+
+ENV = {
+    "NEWSGRAPH_PROVIDER": "anthropic",
+    "NEWSGRAPH_MODEL": "claude-haiku-5-5",
+    "ANTHROPIC_API_KEY": "sk-test",
+}
+
+
+def deps(config, tmp_path, env=None, llm=None):
+    def collect(cfg, limit, store):
+        add_article(store, "one", "PAIR Alpha -- Beta. Alpha ký với Beta.")
+        return CollectResult(added=1)
+
+    def no_prompt(text):
+        pytest.fail("prompted without a terminal")
+
+    return Deps(
+        config={**config, "data_dir": str(tmp_path)},
+        env=ENV if env is None else env,
+        env_file=tmp_path / ".env",
+        llm=lambda cfg, settings, tracker: llm or FakeLLM(),
+        embedding=lambda cfg: fake_embedding,
+        collect=collect,
+        ask=no_prompt,
+        ask_secret=no_prompt,
+        interactive=False,
+        tokenizer=fake_tokenizer(),
+    )
+
+
+def test_unconfigured_stops_before_collecting(config, tmp_path, capsys):
+    d = deps(config, tmp_path, env={})
+    d.collect = lambda *a: pytest.fail("collected without a model")
+    assert main(["ingest"], d) == 2
+    assert "setup" in capsys.readouterr().err
+
+
+def test_first_ingest_asks_for_settings(config, tmp_path, capsys):
+    d = deps(config, tmp_path, env={})
+    answers = iter(["1", ""])
+    d.interactive, d.ask = True, lambda p: next(answers)
+    d.ask_secret = lambda p: "sk-typed"
+    assert main(["ingest"], d) == 0
+    assert "sk-typed" in (tmp_path / ".env").read_text(encoding="utf-8")
+    assert "sk-typed" not in capsys.readouterr().out
+
+
+def test_setup_command_saves_settings(config, tmp_path, capsys):
+    d = deps(config, tmp_path, env={})
+    answers = iter(["openai", "some-model"])
+    d.ask, d.ask_secret = lambda p: next(answers), lambda p: "sk-typed"
+    assert main(["setup"], d) == 0
+    saved = (tmp_path / ".env").read_text(encoding="utf-8")
+    assert "some-model" in saved
+
+
+def test_failed_setup_hides_the_key(config, tmp_path, capsys):
+    async def refuse(*args, **kwargs):
+        raise RuntimeError("bad key sk-typed")
+
+    d = deps(config, tmp_path, env={}, llm=refuse)
+    answers = iter(["1", ""])
+    d.ask, d.ask_secret = lambda p: next(answers), lambda p: "sk-typed"
+    assert main(["setup"], d) == 2
+    output = capsys.readouterr()
+    assert "Connection test failed" in output.err
+    assert "sk-typed" not in output.err + output.out
+    assert not (tmp_path / ".env").exists()
+
+
+def test_empty_index(config, tmp_path, capsys):
+    assert main(["ask", "Alpha là gì?"], deps(config, tmp_path)) == 1
+    assert "Nothing indexed yet" in capsys.readouterr().out
+    assert main(["connect", "Alpha", "Beta"], deps(config, tmp_path, env={})) == 1
+    assert "Nothing indexed yet" in capsys.readouterr().out
+
+
+def test_ingest_ask_connect(config, tmp_path, capsys):
+    assert main(["ingest"], deps(config, tmp_path)) == 0
+    output = capsys.readouterr().out
+    assert "Collected: 1 added, 0 skipped, 0 failed" in output
+    assert "Indexed: 1, failed: 0" in output
+    assert "Model: anthropic/claude-haiku-5-5" in output
+    assert "Per article:" in output
+    assert main(["ask", "Alpha hợp tác với ai?"], deps(config, tmp_path)) == 0
+    output = capsys.readouterr().out
+    assert "Articles retrieved for this answer:" in output
+    assert "- one (VnExpress, 2026-11-27) https://vnexpress.net/one.html" in output
+    assert main(["connect", "Alpha", "Beta"], deps(config, tmp_path, env={})) == 0
+    assert "Alpha ── Beta" in capsys.readouterr().out
+
+
+def test_failed_indexing_exits_nonzero(config, tmp_path, capsys):
+    llm = FakeLLM()
+    llm.fail = True
+    assert main(["ingest"], deps(config, tmp_path, llm=llm)) == 1
+    assert "401" in capsys.readouterr().out
+
+
+def test_failed_question_is_reported_without_the_key(config, tmp_path, capsys):
+    assert main(["ingest"], deps(config, tmp_path)) == 0
+
+    async def refuse(*args, **kwargs):
+        raise RuntimeError("401 for sk-test")
+
+    assert main(["ask", "Alpha là gì?"], deps(config, tmp_path, llm=refuse)) == 1
+    output = capsys.readouterr()
+    assert "Model request failed: 401 for ***" in output.err
+    assert "sk-test" not in output.err
+
+
+def test_interrupt_says_how_to_finish(config, tmp_path, capsys):
+    d = deps(config, tmp_path)
+
+    def stop(*args):
+        raise KeyboardInterrupt
+
+    d.collect = stop
+    assert main(["ingest"], d) == 130
+    assert "Run ingest again" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("limit", ["0", "-3", "many"])
+def test_bad_limit(config, tmp_path, limit):
+    with pytest.raises(SystemExit):
+        main(["ingest", "--limit", limit], deps(config, tmp_path))
+
+
+def test_default_data_and_env_file_are_in_the_project():
+    d = default_deps()
+    root = Path(__file__).resolve().parents[1]
+    assert Path(d.config["data_dir"]) == root / "data"
+    assert d.env_file == root / ".env"
+
+
+def test_importing_cli_does_not_load_lightrag():
+    code = "import src.cli, sys; sys.exit('lightrag' in sys.modules)"
+    assert subprocess.run([sys.executable, "-c", code]).returncode == 0
+
+
+def test_help_prints_no_warnings():
+    run = subprocess.run(
+        [sys.executable, "main.py", "--help"],
+        cwd=Path(__file__).resolve().parents[1],
+        capture_output=True,
+        text=True,
+    )
+    assert (run.returncode, run.stderr) == (0, "")
+
+
+@pytest.mark.parametrize("name", ["httpx", "httpx2", "lightrag", "nano-vectordb"])
+def test_request_logs_do_not_clutter_the_output(config, tmp_path, name):
+    logging.getLogger(name).setLevel(logging.INFO)
+    assert main(["ingest"], deps(config, tmp_path)) == 0
+    assert not logging.getLogger(name).isEnabledFor(logging.INFO)

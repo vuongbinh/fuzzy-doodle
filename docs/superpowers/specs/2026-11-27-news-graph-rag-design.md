@@ -1,6 +1,7 @@
 # Design: Vietnamese News RAG + Knowledge Graph
 
-Date: 2026-11-27. Status: approved 2026-11-27.
+Date: 2026-11-27. Status: approved 2026-11-27. Amended and approved the same day:
+each user brings their own key and picks the provider and model.
 
 Items marked **(proposed)** were filled in by the assistant and are open to change.
 
@@ -30,7 +31,7 @@ prototype run from one laptop **(proposed)**.
 - Web interface, scheduled collection, multiple users **(proposed)**.
 - Filtering questions by date range **(proposed)**.
 - Automatic merging of name variants beyond what LightRAG does **(proposed)**.
-- Fully local language models. The model setting should not block adding them.
+- A shared server where many people enter keys. Each person runs their own copy.
 
 **Anti-goals: these make the result a failure even if it runs**
 
@@ -38,14 +39,15 @@ prototype run from one laptop **(proposed)**.
 - An answer from the model's general knowledge when no article was retrieved.
 - A connection shown with no article behind it.
 - Articles or API keys committed to git.
+- A key shipped with the project, printed, or sent to a provider it is not for.
 - API spend the user cannot see.
 
 ## 3. Constraints
 
 - Python 3.13+, managed with `uv`, linted with `ruff`, tested with `pytest`.
 - Windows 11 laptop: RTX 3050 with 4 GB GPU memory, 15 GB RAM. No Docker.
-- Language model: Claude Haiku 5.5 (`claude-haiku-5-5`) through the paid API.
-  Article text and questions are sent to Anthropic.
+- Language model: each user chooses a provider and model and supplies their own
+  key. Article text and questions are sent to that provider.
 - VnExpress states its feeds are free for individuals and non-profit
   organisations, requires the source to be shown, and may ask a user to stop.
   Commercial use is not covered. Tuổi Trẻ's terms have not been checked.
@@ -71,6 +73,16 @@ had recommended A.
 **Accepted risk:** LightRAG's docs ask for an extraction model of at least 32B
 parameters. Haiku's size is not published, and LightRAG recommends a stronger
 model for answering than for extraction. Section 9 measures the quality.
+
+**Connecting providers**
+
+| Approach | For | Against |
+|---|---|---|
+| **A. LightRAG's connectors (picked)** | Native Anthropic, OpenAI, Gemini and Ollama, plus compatible services | Fixed list, a little code per provider |
+| B. LiteLLM library | Far more providers | Another large dependency, still needs wiring |
+| C. OpenAI-compatible only | Least code | User must know addresses; Claude and Gemini lose native support |
+
+The Haiku choice above is now only the suggested default for Anthropic.
 
 ## 5. How it works
 
@@ -99,6 +111,7 @@ A command line program:
 
 | Command | Does |
 |---|---|
+| `setup` | Choose provider, key and model, test them, and save to `.env`. |
 | `ingest --limit N` | Fetch up to N new articles in total, shared across feeds, then index everything pending. Default N is 20. |
 | `ask "question"` | Answer from the indexed articles and list sources. |
 | `connect "A" "B"` | Show chains of links between two entities. |
@@ -137,15 +150,22 @@ the question.
 
 ### 5.5 Models
 
-- **Language model:** LightRAG ships `lightrag/llm/anthropic.py`, which uses the
-  official SDK. Wrap `anthropic_complete_if_cache` and pass the model id from
-  config; the file's named helpers point to old model ids. One model serves
-  extraction, keywords and answers.
-- Turn thinking off (`thinking={"type": "disabled"}`) for speed and cost. Do not
-  send `temperature`, `top_p` or `top_k`.
-- Add `anthropic` as a declared dependency.
-- The API key comes from `ANTHROPIC_API_KEY`. Fail at start with a clear
-  message if it is missing.
+- **Providers:** Anthropic, OpenAI, Google Gemini, Ollama (local, no key) and any
+  OpenAI-compatible service, all through LightRAG's own connectors. One model
+  serves extraction, keywords and answers. Any model id is accepted; only
+  Anthropic has a suggested default, `claude-haiku-5-5`.
+- **Setup:** the first `ingest` or `ask` asks for the provider, key (hidden) and
+  model, tests the connection with one short request, and saves to `.env`. The
+  `setup` command changes them later. Without a terminal, fail with a message.
+- **Storage:** plain text in `.env`, ignored by git. Environment variables
+  override it. Variables: `NEWSGRAPH_PROVIDER`, `NEWSGRAPH_MODEL`,
+  `NEWSGRAPH_BASE_URL`, and the key under `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`,
+  `GEMINI_API_KEY` or `NEWSGRAPH_API_KEY` (compatible services). An OpenAI key is
+  never sent to a compatible service.
+- `connect` calls no model and needs no setup.
+- Do not send `temperature`, `top_p` or `top_k`. For Claude Haiku models, turn
+  thinking off for speed and cost.
+- Switching models keeps the existing graph; only new articles use the new model.
 - **Embeddings:** `AITeamVN/Vietnamese_Embedding` (1024 dimensions, Apache 2.0)
   through `sentence-transformers`, loaded once, on the GPU in half precision,
   falling back to CPU **(proposed)**. The default PyTorch install on Windows may
@@ -196,8 +216,8 @@ Group C ── Company B
 - A feed or article that fails to download is logged and skipped.
 - An article that fails to index, including a model refusal, is marked failed;
   the others continue. The next `ingest` retries failed and pending articles.
-- Every `ingest` and `ask` prints the tokens used and an estimated cost from
-  prices in config.
+- Every `ingest` and `ask` prints the tokens used, and an estimated cost for
+  models that have a price in config.
 - List price is $0.10 per million input tokens and $0.50 per million output
   tokens for prompts up to 100K tokens. A rough guess is under $10 per 1,000
   articles and under 1 cent per question. This is unmeasured.
@@ -227,13 +247,13 @@ layout, article store format and internal interfaces are the builder's choice.
 
 ## 9. Done means (proposed)
 
-1. On a fresh clone: install, set the key, `ingest --limit 20` succeeds, and a
+1. On a fresh clone: install, run setup, `ingest --limit 20` succeeds, and a
    second run adds no duplicates.
 2. `ask` answers a Vietnamese question with source links from the store, and says
    it has nothing for a topic outside the collected articles.
 3. `connect` shows a sourced chain between two entities known to be linked, and
    reports when there is none.
 4. A hand check of 20 random links against their articles is written down, with
-   the share that are correct, plus measured cost and time per article. The user
-   then decides whether Haiku is good enough.
+   the share that are correct, plus the model used and measured cost and time per
+   article. The user then decides whether that model is good enough.
 5. Tests and lint pass.

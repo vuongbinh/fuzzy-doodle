@@ -37,6 +37,14 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 NOTHING_INDEXED = "Nothing indexed yet. Run ingest first."
 SETUP_HINT = 'Run "uv run python main.py setup" in a terminal.'
 DEBUG_VAR = "NEWSGRAPH_DEBUG"
+QUIETED_LOGGERS = (
+    "httpx",
+    "httpx2",
+    "lightrag",
+    "nano-vectordb",
+    "sentence_transformers",
+    "huggingface_hub",
+)
 
 
 @dataclass
@@ -110,9 +118,9 @@ def default_deps() -> Deps:
 
 
 def _quiet_libraries() -> None:
-    """LightRAG logs every step; failures are reported by the commands instead."""
+    """Libraries log every step; failures are reported by the commands instead."""
     if not os.environ.get(DEBUG_VAR):
-        for name in ("httpx", "httpx2", "lightrag", "nano-vectordb"):
+        for name in QUIETED_LOGGERS:
             logging.getLogger(name).setLevel(logging.CRITICAL)
 
 
@@ -144,18 +152,29 @@ def _settings(deps: Deps) -> ModelSettings:
         return load_settings(deps.env, deps.env_file)
 
 
-async def _with_rag(deps: Deps, llm: Callable, model_name: str, body: Callable) -> Any:
+async def _with_rag(
+    deps: Deps,
+    llm: Callable,
+    model_name: str,
+    body: Callable,
+    load_embedding: bool = True,
+) -> Any:
     from lightrag.kg.shared_storage import finalize_share_data
 
     from src.graph.rag import open_rag
 
     _quiet_libraries()
+    embedding = deps.embedding(deps.config)
+    if load_embedding:
+        # Outside LightRAG, whose time limit a first download would exceed.
+        print("Loading the search model (the first run downloads it)...", flush=True)
+        await embedding(["warm up"])
     try:
         async with open_rag(
             deps.config,
             Path(deps.config["data_dir"]) / "lightrag",
             llm,
-            deps.embedding(deps.config),
+            embedding,
             deps.tokenizer,
             model_name,
         ) as rag:
@@ -267,7 +286,8 @@ def _connect(deps: Deps, query_a: str, query_b: str) -> int:
             options["max_evidence"],
         )
 
-    print(asyncio.run(_with_rag(deps, no_model, "none", body)))
+    report = asyncio.run(_with_rag(deps, no_model, "none", body, load_embedding=False))
+    print(report)
     return 0
 
 

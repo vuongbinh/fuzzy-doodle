@@ -27,6 +27,8 @@ embedding:
   dim: 1024
   max_tokens: 2048
   batch_size: 8
+  # How long LightRAG waits for one batch (it allows twice this in all).
+  timeout_seconds: 180
 
 graph:
   language: Vietnamese

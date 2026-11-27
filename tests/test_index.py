@@ -1,5 +1,6 @@
 from src.graph.rag import document_text, index_pending
 from src.news.store import Article, ArticleStore
+from src.utils.config import load_config
 from tests.fakes import FakeLLM, add_article, run_rag
 
 
@@ -55,3 +56,13 @@ def test_failed_article_is_retried_in_a_later_run(config, tmp_path):
     fixed = run_rag(config, tmp_path, llm, lambda rag: index_pending(rag, store))
     assert broken.failed == 1
     assert (fixed.indexed, fixed.failed) == (2, 0)
+
+
+def test_embedding_timeout_comes_from_config(config, tmp_path):
+    config["embedding"]["timeout_seconds"] = 123
+
+    async def body(rag):
+        return rag.default_embedding_timeout
+
+    assert run_rag(config, tmp_path, FakeLLM(), body) == 123
+    assert load_config()["embedding"]["timeout_seconds"] >= 120

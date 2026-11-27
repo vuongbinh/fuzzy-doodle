@@ -44,6 +44,7 @@ async def open_rag(
         llm_model_name=model_name,
         embedding_func=embedding_func,
         embedding_batch_num=config["embedding"]["batch_size"],
+        default_embedding_timeout=config["embedding"]["timeout_seconds"],
         addon_params={
             "language": config["graph"]["language"],
             "entity_types_guidance": config["graph"]["entity_types"],

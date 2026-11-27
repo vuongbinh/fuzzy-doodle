@@ -1,9 +1,11 @@
+import asyncio
 import logging
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
+from lightrag.utils import EmbeddingFunc
 
 from src.cli import Deps, default_deps, main
 from src.news.collect import CollectResult
@@ -158,8 +160,39 @@ def test_help_prints_no_warnings():
     assert (run.returncode, run.stderr) == (0, "")
 
 
-@pytest.mark.parametrize("name", ["httpx", "httpx2", "lightrag", "nano-vectordb"])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "httpx",
+        "httpx2",
+        "lightrag",
+        "nano-vectordb",
+        "sentence_transformers",
+        "huggingface_hub",
+    ],
+)
 def test_request_logs_do_not_clutter_the_output(config, tmp_path, name):
     logging.getLogger(name).setLevel(logging.INFO)
     assert main(["ingest"], deps(config, tmp_path)) == 0
     assert not logging.getLogger(name).isEnabledFor(logging.INFO)
+
+
+def test_slow_first_model_load_does_not_fail_indexing(config, tmp_path, capsys):
+    """The first call downloads the model, far longer than LightRAG waits."""
+    config["embedding"]["timeout_seconds"] = 1
+    calls = []
+
+    async def slow_to_load(texts):
+        if not calls:
+            await asyncio.sleep(3)
+        calls.append(texts)
+        return await fake_embedding.func(texts)
+
+    d = deps(config, tmp_path)
+    d.embedding = lambda cfg: EmbeddingFunc(
+        embedding_dim=32, max_token_size=8192, func=slow_to_load, model_name="fake"
+    )
+    assert main(["ingest"], d) == 0
+    output = capsys.readouterr().out
+    assert "Indexed: 1, failed: 0" in output
+    assert "Loading the search model" in output

@@ -8,6 +8,7 @@ from src.sentencing_extract import PENALTY_VERB, ruling_start
 from src.sentencing_places import (
     CITY,
     COMMUNES,
+    COURTS,
     DISTRICTS,
     HAMLETS,
     HCMC,
@@ -76,8 +77,7 @@ _VENUE_PHRASES = (
     *("đặc khu", "khu vực", "bản", "buôn", "làng", "khu phố", "khu dân cư"),
     *("tổ dân phố", "tổ", "đường", "phố", "hẻm", "ngõ", "ngách", "quốc lộ"),
     *("tỉnh lộ", "cầu", "khu công nghiệp", "chợ", "bến xe", "bệnh viện", "trường"),
-    *("công an", "tòa án nhân dân", "toà án nhân dân", "tand", "ubnd"),
-    "ủy ban nhân dân",
+    *("công an", *COURTS, "ubnd", "ủy ban nhân dân"),
 )
 _VENUE = "|".join(map(_spaced, _VENUE_PHRASES)) + r"|TP\.?|Q\.|H\."
 _UPPER = "A-ZÀÁẢÃẠĂẰẮẲẴẶÂẦẤẨẪẬĐÈÉẺẼẸÊỀẾỂỄỆÌÍỈĨỊÒÓỎÕỌÔỒỐỔỖỘƠỜỚỞỠỢÙÚỦŨỤƯỪỨỬỮỰỲÝỶỸỴ"
@@ -141,7 +141,7 @@ _VEHICLE = re.compile(
 )
 # Every spelling of Ho Chi Minh City, with or without its city prefix.
 _CITY_ALIAS = re.compile(
-    rf"\b(?:(?:thành\s+ph\s*ố|TP\.?)\s*)?{_words((HCMC,))}\b"
+    rf"\b(?:(?:{_spaced(CITY)}|TP\.?)\s*)?{_words((HCMC,))}\b"
     r"|\b(?:TP\.?\s*)?HCM\b|\bSài\s+Gòn\b",
     re.IGNORECASE,
 )

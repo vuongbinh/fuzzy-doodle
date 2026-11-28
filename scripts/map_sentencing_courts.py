@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
 
-from src.sentencing_places import CITY, DISTRICTS, HCMC, PROVINCE
+from src.sentencing_places import CITY, COURTS, DISTRICTS, HCMC, PROVINCE
 
 PROVINCE_SOURCE = (
     "https://congbao.cdnchinhphu.vn/CongBaoCP/VanBan/2025/6/45050/"
@@ -77,7 +77,7 @@ TO_2025.update({name: name for name in UNCHANGED})
 # Resolution 175/2024/QH15 established the centrally governed city of Huế.
 TO_2025["Thừa Thiên Huế"] = "Huế"
 
-COURT_PREFIX = re.compile(r"^(?:tòa án nhân dân|toà án nhân dân|tand)\s+")
+COURT_PREFIX = re.compile(rf"^(?:{'|'.join(COURTS)})\s+")
 # Court keys are normalised, so the city abbreviation has no dot.
 _CITY_WORDS = f"{CITY}|tp"
 CITY_PREFIX = re.compile(rf"^(?:{_CITY_WORDS})\s+")

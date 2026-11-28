@@ -62,7 +62,9 @@ _ADDRESS = re.compile(
     re.IGNORECASE,
 )
 _PLATE_PREFIX = r"(?:BKS|biển\s+(?:kiểm\s+soát|số)(?:\s+xe)?)"
-_PLATE_NUMBER = r"\d{2}\s*[-–.]?\s*[A-Z]\s*\d?\s*[-–.:]?\s*\d{3,6}(?:\s*[.-]\s*\d{1,3})?"
+_PLATE_NUMBER = (
+    r"\d{2}\s*[-–.]?\s*[A-Z]\s*\d?\s*[-–.:]?\s*\d{3,6}(?:\s*[.-]\s*\d{1,3})?"
+)
 _PLATE = re.compile(
     rf"\b{_PLATE_PREFIX}\s*[:.]?\s*{_PLATE_NUMBER}(?!\w)",
     re.IGNORECASE,
@@ -83,7 +85,9 @@ _CITY_ALIAS = re.compile(
 
 
 def _redact(text: str, values: Iterable[str], replacement: str) -> str:
-    names = {unicodedata.normalize("NFC", value).strip() for value in values if value.strip()}
+    names = {
+        unicodedata.normalize("NFC", value).strip() for value in values if value.strip()
+    }
     for name in sorted(names, key=lambda value: (-len(value), value)):
         tokens = r"\s+".join(map(re.escape, name.split()))
         text = re.sub(rf"(?<!\w){tokens}(?!\w)", replacement, text, flags=re.IGNORECASE)

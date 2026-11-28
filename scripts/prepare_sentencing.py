@@ -58,8 +58,13 @@ def modeling_rows(documents, annotations):
             continue
         doc_name = annotation["doc_name"]
         content_hash = content_hashes.get(doc_name)
-        if content_hash is not None and content_owners.setdefault(content_hash, doc_name) != doc_name:
-            raise ValueError(f"Approved judgments have duplicate full text at {doc_name}")
+        if (
+            content_hash is not None
+            and content_owners.setdefault(content_hash, doc_name) != doc_name
+        ):
+            raise ValueError(
+                f"Approved judgments have duplicate full text at {doc_name}"
+            )
         defendant_id = annotation["defendant_id"]
         if not isinstance(defendant_id, str) or not defendant_id.strip():
             raise ValueError(f"Missing defendant ID in {doc_name}")

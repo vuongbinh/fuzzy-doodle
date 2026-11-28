@@ -40,8 +40,14 @@ def prefill(documents, candidates, summary, aliases=()):
             counts["unresolved_charge"] += 1
             continue
         text = prefill_facts(
-            markdown, defendant_names=(defendant,), court=court,
-            localities=(*VENUE_NAMES, province.province_at_issue, province.province_2025),
+            markdown,
+            defendant_names=(defendant,),
+            court=court,
+            localities=(
+                *VENUE_NAMES,
+                province.province_at_issue,
+                province.province_2025,
+            ),
         )
         if text is None:
             counts["unresolved_text"] += 1
@@ -74,9 +80,14 @@ def main():
     by_year = defaultdict(Counter)
     write_jsonl(
         args.drafts,
-        prefill(read_jsonl(args.documents), read_jsonl(args.candidates), by_year, aliases),
+        prefill(
+            read_jsonl(args.documents), read_jsonl(args.candidates), by_year, aliases
+        ),
     )
-    summary = {"overall": dict(sum(by_year.values(), Counter())), "by_year": dict(sorted(by_year.items()))}
+    summary = {
+        "overall": dict(sum(by_year.values(), Counter())),
+        "by_year": dict(sorted(by_year.items())),
+    }
     args.summary.parent.mkdir(parents=True, exist_ok=True)
     args.summary.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
 

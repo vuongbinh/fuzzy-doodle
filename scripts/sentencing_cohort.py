@@ -11,7 +11,9 @@ ROOT = f"https://huggingface.co/datasets/tmquan/cbba-toaan-gov-vn/resolve/{REVIS
 URLS = [f"{ROOT}/documents-{i:05d}-of-00016.parquet" for i in range(16)]
 
 
-def run(output: Path, sources: list[str], per_year: int, *, all_documents: bool = False) -> dict:
+def run(
+    output: Path, sources: list[str], per_year: int, *, all_documents: bool = False
+) -> dict:
     output.mkdir(parents=True, exist_ok=True)
     with duckdb.connect() as db:
         db.execute(
@@ -60,7 +62,10 @@ def run(output: Path, sources: list[str], per_year: int, *, all_documents: bool 
             )
         if all_documents or per_year:
             sample_sources = [
-                row[0] for row in db.sql("SELECT DISTINCT source_file FROM selected ORDER BY source_file").fetchall()
+                row[0]
+                for row in db.sql(
+                    "SELECT DISTINCT source_file FROM selected ORDER BY source_file"
+                ).fetchall()
             ]
             target = output / ("documents.jsonl" if all_documents else "sample.jsonl")
             temporary = target.with_suffix(".jsonl.tmp")
@@ -96,14 +101,25 @@ def run(output: Path, sources: list[str], per_year: int, *, all_documents: bool 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=Path("data/sentencing"))
-    parser.add_argument("--source", action="append", help="Local Parquet file or URL. Repeat as needed.")
+    parser.add_argument(
+        "--source", action="append", help="Local Parquet file or URL. Repeat as needed."
+    )
     export = parser.add_mutually_exclusive_group()
     export.add_argument("--sample-per-year", type=int, default=0)
     export.add_argument("--all-documents", action="store_true")
     args = parser.parse_args()
     if args.sample_per_year < 0:
         parser.error("--sample-per-year must be nonnegative")
-    print(json.dumps(run(args.output, args.source or URLS, args.sample_per_year, all_documents=args.all_documents)))
+    print(
+        json.dumps(
+            run(
+                args.output,
+                args.source or URLS,
+                args.sample_per_year,
+                all_documents=args.all_documents,
+            )
+        )
+    )
 
 
 if __name__ == "__main__":

@@ -12,7 +12,9 @@ from scripts.prepare_sentencing import read_jsonl
 def term_counts(terms):
     return Counter(
         (
-            " ".join(unicodedata.normalize("NFC", term["defendant"]).casefold().split()),
+            " ".join(
+                unicodedata.normalize("NFC", term["defendant"]).casefold().split()
+            ),
             float(term["months"]),
         )
         for term in terms
@@ -59,7 +61,9 @@ def main():
     parser.add_argument("candidates", type=Path)
     parser.add_argument("gold", type=Path)
     args = parser.parse_args()
-    print(json.dumps(score(read_jsonl(args.candidates), read_jsonl(args.gold)), indent=2))
+    print(
+        json.dumps(score(read_jsonl(args.candidates), read_jsonl(args.gold)), indent=2)
+    )
 
 
 if __name__ == "__main__":

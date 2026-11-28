@@ -16,7 +16,9 @@ Xem xét chứng cứ.
 QUYẾT ĐỊNH
 Xử phạt bị cáo 20 tháng tù."""
     result = prefill_facts(
-        text, defendant_names=["Nguyễn Văn A"], localities=["Bình Dương"],
+        text,
+        defendant_names=["Nguyễn Văn A"],
+        localities=["Bình Dương"],
         court="Tòa án nhân dân thành phố Thủ Dầu Một, tỉnh Bình Dương",
     )
     assert result == (
@@ -32,8 +34,11 @@ def test_needs_both_recognizable_boundaries():
 
 
 def test_rejects_sentence_leak_in_facts():
-    for outcome in ("Bị cáo từng bị xử phạt.", "Bị cáo nhận mười hai tháng tù.",
-                    "Bị cáo hưởng án treo."):
+    for outcome in (
+        "Bị cáo từng bị xử phạt.",
+        "Bị cáo nhận mười hai tháng tù.",
+        "Bị cáo hưởng án treo.",
+    ):
         document = f"NỘI DUNG VỤ ÁN\n{outcome}\nQUYẾT ĐỊNH\nNội dung"
         assert prefill_facts(document) is None
 
@@ -49,6 +54,7 @@ def test_stops_before_inline_prosecutor_request():
         "Đại diện Viện kiểm sát sau khi luận tội đề nghị 12 tháng tù.\nQUYẾT ĐỊNH"
     )
     assert prefill_facts(text) == "Bị cáo lấy điện thoại."
+
 
 def test_masks_named_and_numbered_locations_without_losing_case_details():
     from src.sentencing_facts import mask_venues
@@ -69,7 +75,10 @@ def test_masks_plates_and_supplied_names_across_lines():
     from src.sentencing_facts import mask_venues
 
     text = "Bị cáo đi xe mang biển kiểm soát 29-C1 123.45 qua Hồ\nChí Minh."
-    assert mask_venues(text, localities=["Hồ Chí Minh"]) == "Bị cáo đi xe mang [BIỂN SỐ] qua [ĐỊA DANH]."
+    assert (
+        mask_venues(text, localities=["Hồ Chí Minh"])
+        == "Bị cáo đi xe mang [BIỂN SỐ] qua [ĐỊA DANH]."
+    )
 
 
 def test_prefill_removes_unresolved_address_clause():
@@ -87,6 +96,7 @@ def test_masks_alphanumeric_address_values():
         "[ĐỊA DANH], [ĐỊA DANH]; bị cáo chạy xe."
     )
 
+
 @pytest.mark.parametrize(
     "plate",
     [
@@ -102,7 +112,10 @@ def test_masks_alphanumeric_address_values():
 def test_masks_spaced_standalone_plates_but_not_weights(plate):
     from src.sentencing_facts import mask_venues
 
-    assert mask_venues(f"Xe {plate} đi qua, nặng 12 kg.") == "Xe [BIỂN SỐ] đi qua, nặng 12 kg."
+    assert (
+        mask_venues(f"Xe {plate} đi qua, nặng 12 kg.")
+        == "Xe [BIỂN SỐ] đi qua, nặng 12 kg."
+    )
 
 
 def test_masks_standalone_plate_and_common_city_aliases():
@@ -115,7 +128,8 @@ def test_masks_standalone_plate_and_common_city_aliases():
 
 
 @pytest.mark.parametrize(
-    "opening", ["Tại cáo trạng số", "Tại bản cáo trạng số", "Bản cáo trạng số", "Cáo trạng số"]
+    "opening",
+    ["Tại cáo trạng số", "Tại bản cáo trạng số", "Bản cáo trạng số", "Cáo trạng số"],
 )
 def test_indictment_boundary_preserves_facts_intro(opening):
     facts = "Nội dung cáo trạng cho biết bị cáo lấy một điện thoại."

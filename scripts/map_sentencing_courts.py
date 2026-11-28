@@ -47,12 +47,28 @@ MERGERS = (
     ("An Giang", "Kiên Giang"),
 )
 UNCHANGED = (
-    "Cao Bằng", "Điện Biên", "Hà Tĩnh", "Lai Châu", "Lạng Sơn", "Nghệ An",
-    "Quảng Ninh", "Thanh Hóa", "Sơn La", "Hà Nội", "Huế",
+    "Cao Bằng",
+    "Điện Biên",
+    "Hà Tĩnh",
+    "Lai Châu",
+    "Lạng Sơn",
+    "Nghệ An",
+    "Quảng Ninh",
+    "Thanh Hóa",
+    "Sơn La",
+    "Hà Nội",
+    "Huế",
 )
-CENTRAL_CITIES = frozenset((
-    "Hà Nội", "Hải Phòng", "Đà Nẵng", "Thành phố Hồ Chí Minh", "Cần Thơ", "Huế",
-))
+CENTRAL_CITIES = frozenset(
+    (
+        "Hà Nội",
+        "Hải Phòng",
+        "Đà Nẵng",
+        "Thành phố Hồ Chí Minh",
+        "Cần Thơ",
+        "Huế",
+    )
+)
 TO_2025 = {name: group[0] for group in MERGERS for name in group}
 TO_2025.update({name: name for name in UNCHANGED})
 # Resolution 175/2024/QH15 established the centrally governed city of Huế.
@@ -91,12 +107,14 @@ def _key(value: str) -> str:
 
 
 PROVINCE_NAMES = {_key(name): name for name in TO_2025}
-PROVINCE_NAMES.update({
-    "hồ chí minh": "Thành phố Hồ Chí Minh",
-    "hoà bình": "Hòa Bình",
-    "khánh hoà": "Khánh Hòa",
-    "thanh hoá": "Thanh Hóa",
-})
+PROVINCE_NAMES.update(
+    {
+        "hồ chí minh": "Thành phố Hồ Chí Minh",
+        "hoà bình": "Hòa Bình",
+        "khánh hoà": "Khánh Hòa",
+        "thanh hoá": "Thanh Hóa",
+    }
+)
 
 
 def _available(province: str, issued_date: date) -> bool:
@@ -110,7 +128,7 @@ def _available(province: str, issued_date: date) -> bool:
 def _name(value: str, issued_date: date, *, bare: bool) -> str | None:
     city = CITY_PREFIX.match(value)
     if city:
-        name = PROVINCE_NAMES.get(value[city.end():])
+        name = PROVINCE_NAMES.get(value[city.end() :])
         if name not in CENTRAL_CITIES:
             return None
     elif value.startswith("tỉnh "):
@@ -135,21 +153,25 @@ def resolve(
         return None
 
     reviewed = {
-        alias.province_at_issue for alias in aliases
-        if _key(alias.court) == key and alias.valid_from <= issued_date <= alias.valid_to
+        alias.province_at_issue
+        for alias in aliases
+        if _key(alias.court) == key
+        and alias.valid_from <= issued_date <= alias.valid_to
     }
     if len(reviewed) > 1:
         raise ValueError("conflicting reviewed court aliases")
     if reviewed:
         province = reviewed.pop()
         if province not in TO_2025 or not _available(province, issued_date):
-            raise ValueError("reviewed court alias has an invalid province for the issue date")
+            raise ValueError(
+                "reviewed court alias has an invalid province for the issue date"
+            )
         return _result(province, "reviewed_alias")
 
     prefix = COURT_PREFIX.match(key)
     if prefix is None:
         return None
-    label = key[prefix.end():]
+    label = key[prefix.end() :]
     regional = REGIONAL.fullmatch(label)
     if regional:
         province = _name(regional[1], issued_date, bare=True)
@@ -177,22 +199,32 @@ def load_aliases(path: Path) -> tuple[CourtAlias, ...]:
         reader = csv.DictReader(handle)
         required = {"court", "province_at_issue", "valid_from", "valid_to", "source"}
         if not required.issubset(reader.fieldnames or ()):
-            raise ValueError("alias CSV needs court,province_at_issue,valid_from,valid_to,source")
+            raise ValueError(
+                "alias CSV needs court,province_at_issue,valid_from,valid_to,source"
+            )
         aliases = []
         for number, row in enumerate(reader, 2):
             try:
                 alias = CourtAlias(
-                    row["court"].strip(), row["province_at_issue"].strip(),
-                    date.fromisoformat(row["valid_from"]), date.fromisoformat(row["valid_to"]),
+                    row["court"].strip(),
+                    row["province_at_issue"].strip(),
+                    date.fromisoformat(row["valid_from"]),
+                    date.fromisoformat(row["valid_to"]),
                     row["source"].strip(),
                 )
-                if not alias.court or not alias.source or alias.valid_from > alias.valid_to:
+                if (
+                    not alias.court
+                    or not alias.source
+                    or alias.valid_from > alias.valid_to
+                ):
                     raise ValueError("empty court/source or reversed validity dates")
                 if alias.province_at_issue not in TO_2025 or not all(
                     _available(alias.province_at_issue, day)
                     for day in (alias.valid_from, alias.valid_to)
                 ):
-                    raise ValueError("province is invalid during part of the alias window")
+                    raise ValueError(
+                        "province is invalid during part of the alias window"
+                    )
             except (AttributeError, TypeError, ValueError) as error:
                 raise ValueError(f"alias CSV row {number}: {error}") from error
             aliases.append(alias)
@@ -231,12 +263,21 @@ def audit(records, aliases: Iterable[CourtAlias] = ()) -> dict:
         else:
             counts["unresolved_court"] += count
     totals = sum(by_year.values(), Counter())
-    fields = ("judgments", "resolved_judgments", "date_needed", "unresolved_court", "missing_court")
+    fields = (
+        "judgments",
+        "resolved_judgments",
+        "date_needed",
+        "unresolved_court",
+        "missing_court",
+    )
     return {
         **{name: totals[name] for name in fields},
-        "resolved_fraction": totals["resolved_judgments"] / totals["judgments"] if totals["judgments"] else 0,
+        "resolved_fraction": totals["resolved_judgments"] / totals["judgments"]
+        if totals["judgments"]
+        else 0,
         "by_year": {
-            year: {name: counts[name] for name in fields} for year, counts in sorted(by_year.items())
+            year: {name: counts[name] for name in fields}
+            for year, counts in sorted(by_year.items())
         },
         "by_method": dict(sorted(by_method.items())),
         "sources": [PROVINCE_SOURCE, COURT_SOURCE, HUE_SOURCE],
@@ -245,7 +286,9 @@ def audit(records, aliases: Iterable[CourtAlias] = ()) -> dict:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("court_counts", type=Path, help="CSV with issue_year, court and judgments")
+    parser.add_argument(
+        "court_counts", type=Path, help="CSV with issue_year, court and judgments"
+    )
     parser.add_argument("--aliases", type=Path, help="Reviewed court aliases CSV")
     args = parser.parse_args()
     try:

@@ -28,10 +28,12 @@ def _bootstrap(case_rows, draws, random):
     if len(case_rows) < 2:
         return None, None
 
-    case_totals = np.array([
-        (sum(residuals), sum(map(abs, residuals)), len(residuals))
-        for residuals in case_rows.values()
-    ])
+    case_totals = np.array(
+        [
+            (sum(residuals), sum(map(abs, residuals)), len(residuals))
+            for residuals in case_rows.values()
+        ]
+    )
     estimates = np.empty((draws, 2))
     for draw in range(draws):
         indexes = random.integers(len(case_totals), size=len(case_totals))
@@ -47,9 +49,9 @@ def _peer_bootstrap(strata, eligible, provinces, draws, random):
     if not eligible:
         return estimates
 
-    stratum_index = {key: index for index, key in enumerate(sorted(
-        set().union(*eligible.values())
-    ))}
+    stratum_index = {
+        key: index for index, key in enumerate(sorted(set().union(*eligible.values())))
+    }
     case_index = {
         province: {case: index for index, case in enumerate(cases)}
         for province, cases in sorted(provinces.items())
@@ -100,7 +102,9 @@ def _peer_bootstrap(strata, eligible, provinces, draws, random):
 def build_report(rows, *, draws=1000, seed=42, min_cases=30, min_peer_cases=10):
     """Compare residuals in matched offense and article strata."""
     if min(draws, min_cases, min_peer_cases) < 1 or seed < 0:
-        raise ValueError("draws and support thresholds must be positive and seed nonnegative")
+        raise ValueError(
+            "draws and support thresholds must be positive and seed nonnegative"
+        )
 
     provinces = defaultdict(lambda: defaultdict(list))
     strata = defaultdict(dict)
@@ -129,7 +133,11 @@ def build_report(rows, *, draws=1000, seed=42, min_cases=30, min_peer_cases=10):
     eligible = defaultdict(set)
     for stratum, province_rows in strata.items():
         summaries = {
-            province: (sum(value for _, value in values), len(values), {case for case, _ in values})
+            province: (
+                sum(value for _, value in values),
+                len(values),
+                {case for case, _ in values},
+            )
             for province, values in province_rows.items()
         }
         total_signed = sum(item[0] for item in summaries.values())
@@ -158,23 +166,27 @@ def build_report(rows, *, draws=1000, seed=42, min_cases=30, min_peer_cases=10):
         adjusted_ci = None
         if n_cases_comparable >= 2 and len(estimates) >= min_usable_draws:
             adjusted_ci = np.quantile(estimates, [0.025, 0.975]).tolist()
-        results.append({
-            "province": province,
-            "rows": count,
-            "cases": len(cases),
-            "mean_residual_months": sum(residuals) / count,
-            "mean_absolute_residual_months": sum(map(abs, residuals)) / count,
-            "mean_residual_ci95": signed_ci,
-            "mean_absolute_residual_ci95": absolute_ci,
-            "low_support": len(cases) < min_cases,
-            "comparable_rows": n_comparable,
-            "comparable_cases": n_cases_comparable,
-            "overlap_fraction": n_comparable / count,
-            "peer_adjusted_gap_months": gap_totals[province] / n_comparable if n_comparable else None,
-            "peer_adjusted_gap_ci95": adjusted_ci,
-            "peer_adjusted_gap_usable_draws": len(estimates),
-            "low_comparison_support": n_cases_comparable < min_cases,
-        })
+        results.append(
+            {
+                "province": province,
+                "rows": count,
+                "cases": len(cases),
+                "mean_residual_months": sum(residuals) / count,
+                "mean_absolute_residual_months": sum(map(abs, residuals)) / count,
+                "mean_residual_ci95": signed_ci,
+                "mean_absolute_residual_ci95": absolute_ci,
+                "low_support": len(cases) < min_cases,
+                "comparable_rows": n_comparable,
+                "comparable_cases": n_cases_comparable,
+                "overlap_fraction": n_comparable / count,
+                "peer_adjusted_gap_months": gap_totals[province] / n_comparable
+                if n_comparable
+                else None,
+                "peer_adjusted_gap_ci95": adjusted_ci,
+                "peer_adjusted_gap_usable_draws": len(estimates),
+                "low_comparison_support": n_cases_comparable < min_cases,
+            }
+        )
     return {
         "method": {
             "residual": "actual_months minus predicted_months",
@@ -202,7 +214,9 @@ def build_report(rows, *, draws=1000, seed=42, min_cases=30, min_peer_cases=10):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("residuals", type=Path, help="Held-out defendant residuals in JSONL")
+    parser.add_argument(
+        "residuals", type=Path, help="Held-out defendant residuals in JSONL"
+    )
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--draws", type=int, default=1000)
     parser.add_argument("--seed", type=int, default=42)
@@ -219,7 +233,9 @@ def main():
                 min_cases=args.min_cases,
                 min_peer_cases=args.min_peer_cases,
             )
-        args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        args.output.write_text(
+            json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        )
     except (OSError, ValueError) as error:
         parser.error(str(error))
 

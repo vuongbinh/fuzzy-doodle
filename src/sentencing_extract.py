@@ -19,8 +19,11 @@ _BANNER = re.compile(
     r"^[ \t]*CỘNG\s+H(?:ÒA|OÀ)\s+XÃ\s+HỘI\s+CHỦ\s+NGHĨA\s+VIỆT\s+NAM[ \t]*$",
     re.IGNORECASE | re.MULTILINE,
 )
+# "phạt" as PDF text may render it: split by a space, or "¹" from a legacy font.
+PENALTY_VERB = r"ph\s*[ạ¹]t"
 _ACTION = re.compile(
-    r"(?:\bxử\s+ph\s*[ạ¹]t|^[ \t]*(?:[-–]|\d+[.)])?[ \t]*phạt(?!\s+chung\s+cho\b))\b",
+    rf"(?:\bxử\s+{PENALTY_VERB}"
+    r"|^[ \t]*(?:[-–]|\d+[.)])?[ \t]*phạt(?!\s+chung\s+cho\b))\b",
     re.IGNORECASE | re.MULTILINE,
 )
 _TERM = re.compile(
@@ -54,10 +57,15 @@ _BAD_NAME = re.compile(
 )
 
 
+def name_key(text: str) -> str:
+    """Compare names and offence titles regardless of case, spacing and Unicode form."""
+    return " ".join(unicodedata.normalize("NFC", text).casefold().split())
+
+
 def ruling_start(markdown: str) -> int | None:
     """Return the first standalone dispositive heading boundary, if present."""
-    heading = _RULING.search(markdown)
-    return heading.start() if heading else None
+    section = ruling_section(markdown)
+    return section[0] if section else None
 
 
 def ruling_section(markdown: str) -> tuple[int, str] | None:

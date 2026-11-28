@@ -4,20 +4,14 @@ import argparse
 from collections import Counter
 import json
 from pathlib import Path
-import unicodedata
 
 from scripts.prepare_sentencing import read_jsonl
+from src.sentencing_extract import name_key
 
 
 def term_counts(terms):
     return Counter(
-        (
-            " ".join(
-                unicodedata.normalize("NFC", term["defendant"]).casefold().split()
-            ),
-            float(term["months"]),
-        )
-        for term in terms
+        (name_key(term["defendant"]), float(term["months"])) for term in terms
     )
 
 

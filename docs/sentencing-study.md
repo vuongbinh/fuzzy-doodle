@@ -49,8 +49,8 @@ Tạo `data/sentencing/annotations.jsonl` bằng cách đọc mỗi bản án v�
 
 ```powershell
 python -m scripts.prepare_sentencing data/sentencing/pilot.jsonl data/sentencing/curated.jsonl --annotations data/sentencing/annotations.jsonl
-python scripts/train_sentencing.py data/sentencing/curated.jsonl --output-dir data/sentencing/model --test-start 2025-01-01 --structured-only
-python scripts/report_sentencing.py data/sentencing/model/residuals.jsonl --output data/sentencing/province-report.json
+python -m scripts.train_sentencing data/sentencing/curated.jsonl --output-dir data/sentencing/model --test-start 2025-01-01 --structured-only
+python -m scripts.report_sentencing data/sentencing/model/residuals.jsonl --output data/sentencing/province-report.json
 ```
 
 Chế độ `--structured-only` cần NumPy, scikit-learn và LightGBM. Với mô hình lai, thay cờ này bằng `--vncorenlp-dir` trỏ đến bản VnCoreNLP đã cài hoặc dùng `--word-segmented` khi văn bản đã được tách từ. Mô hình lai cần thêm Transformers và PyTorch. Chạy VnCoreNLP qua `py-vncorenlp` cần Java. Với bộ mã hóa mặc định `vinai/phobert-base-v2`, nếu không truyền `--revision` thì script ghim commit `86cd7fd4c148980922ac11a2cf5e257f2ba639e1`. Khi đổi mô hình bằng `--model`, cần tự truyền `--revision` trước khi ghi kết quả nghiên cứu. Ở mô hình lai, `metrics.json` lưu tên mô hình và revision đã dùng.

@@ -3,11 +3,11 @@
 import argparse
 import hashlib
 import json
-import math
 import unicodedata
 from datetime import date
 from pathlib import Path
 
+from src.sentencing_checks import is_count, is_finite_number, is_text
 from src.sentencing_extract import extract, ruling_start
 
 
@@ -66,7 +66,7 @@ def modeling_rows(documents, annotations):
                 f"Approved judgments have duplicate full text at {doc_name}"
             )
         defendant_id = annotation["defendant_id"]
-        if not isinstance(defendant_id, str) or not defendant_id.strip():
+        if not is_text(defendant_id):
             raise ValueError(f"Missing defendant ID in {doc_name}")
         defendant_id = defendant_id.strip()
         key = (doc_name, defendant_id)
@@ -80,17 +80,17 @@ def modeling_rows(documents, annotations):
         }
         for field in ("province", "offense", "article", "text"):
             value = annotation[field]
-            if not isinstance(value, str) or not value.strip():
+            if not is_text(value):
                 raise ValueError(f"Missing {field} in {doc_name}")
             row[field] = value.strip()
         months = annotation["months"]
-        if type(months) not in (int, float) or not math.isfinite(months) or months <= 0:
+        if not is_finite_number(months) or months <= 0:
             raise ValueError(f"Invalid prison duration in {doc_name}")
         row["months"] = months
         for field in ("aggravating_count", "mitigating_count"):
             value = annotation.get(field)
             if value is not None:
-                if type(value) is not int or value < 0:
+                if not is_count(value):
                     raise ValueError(f"Invalid {field} in {doc_name}")
                 row[field] = value
         yield row

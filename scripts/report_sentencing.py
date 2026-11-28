@@ -8,17 +8,19 @@ from pathlib import Path
 
 import numpy as np
 
+from src.sentencing_checks import is_finite_number, is_text
+
 
 def _required_text(row, field):
     value = row.get(field)
-    if not isinstance(value, str) or not value.strip():
+    if not is_text(value):
         raise ValueError(f"{field} must be a non-empty string")
     return value.strip()
 
 
 def _months(row, field):
     value = row.get(field)
-    if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
+    if not is_finite_number(value) or value < 0:
         raise ValueError(f"{field} must be a finite, nonnegative number")
     return value
 

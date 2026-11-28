@@ -7,15 +7,17 @@ from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date
 import json
-import math
 from pathlib import Path
 from statistics import median
 
 import numpy as np
 
+from src.sentencing_checks import is_count, is_finite_number, is_text
+
 
 DEFAULT_PHOBERT = "vinai/phobert-base-v2"
 DEFAULT_PHOBERT_REVISION = "86cd7fd4c148980922ac11a2cf5e257f2ba639e1"
+PREDICTION_FLOOR_MONTHS = 0
 
 
 @dataclass(frozen=True)
@@ -41,30 +43,18 @@ def load_cases(path: Path) -> list[Case]:
             try:
                 row = json.loads(line)
                 fields = ("doc_name", "province", "offense", "article", "text")
-                if any(
-                    not isinstance(row[key], str) or not row[key].strip()
-                    for key in fields
-                ):
+                if not all(is_text(row[key]) for key in fields):
                     raise ValueError("expected nonempty text fields")
                 months = row["months"]
-                if (
-                    type(months) not in (int, float)
-                    or not math.isfinite(months)
-                    or months <= 0
-                ):
+                if not is_finite_number(months) or months <= 0:
                     raise ValueError("months must be finite and positive")
                 counts = [
                     row.get(key) for key in ("aggravating_count", "mitigating_count")
                 ]
-                if any(
-                    value is not None and (type(value) is not int or value < 0)
-                    for value in counts
-                ):
+                if not all(value is None or is_count(value) for value in counts):
                     raise ValueError("expected nonnegative integer factor counts")
                 defendant_id = row.get("defendant_id")
-                if defendant_id is not None and (
-                    not isinstance(defendant_id, str) or not defendant_id.strip()
-                ):
+                if defendant_id is not None and not is_text(defendant_id):
                     raise ValueError("expected a nonempty defendant ID")
                 cases.append(
                     Case(
@@ -162,7 +152,7 @@ def lightgbm_predictions(train_x, test_x, labels, model_path=None) -> np.ndarray
     model.fit(train_x, labels, categorical_feature=[0, 1])
     if model_path is not None:
         model.booster_.save_model(str(model_path))
-    return np.maximum(0.0, model.booster_.predict(test_x))
+    return np.maximum(PREDICTION_FLOOR_MONTHS, model.booster_.predict(test_x))
 
 
 def phobert_embeddings(
@@ -397,7 +387,7 @@ def main(argv=None):
         "train_judgments": len({row.doc_name for row in train}),
         "test_judgments": len({row.doc_name for row in test}),
         "reference_model": residuals[0]["model"],
-        "prediction_floor_months": 0,
+        "prediction_floor_months": PREDICTION_FLOOR_MONTHS,
         "phobert": {
             "model": args.model,
             "revision": args.revision,

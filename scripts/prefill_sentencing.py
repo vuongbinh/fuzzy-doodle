@@ -12,9 +12,6 @@ from src.sentencing_charge import extract_charge
 from src.sentencing_facts import prefill_facts
 
 
-VENUE_NAMES = (*TO_2025, "TPHCM", "TP HCM", "HCM", "Sài Gòn")
-
-
 def prefill(documents, candidates, summary, aliases=()):
     for document, candidate in zip(documents, candidates, strict=True):
         doc_name = document["doc_name"]
@@ -44,7 +41,7 @@ def prefill(documents, candidates, summary, aliases=()):
             defendant_names=(defendant,),
             court=court,
             localities=(
-                *VENUE_NAMES,
+                *TO_2025,
                 province.province_at_issue,
                 province.province_2025,
             ),

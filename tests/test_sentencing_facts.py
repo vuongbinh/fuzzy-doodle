@@ -128,6 +128,15 @@ def test_masks_standalone_plate_and_common_city_aliases():
 
 
 @pytest.mark.parametrize(
+    "city", ["HCM", "TPHCM", "TP HCM", "Sài Gòn", "Hồ Chí Minh", "TP. Hồ Chí Minh"]
+)
+def test_masks_every_ho_chi_minh_city_spelling(city):
+    from src.sentencing_facts import mask_venues
+
+    assert mask_venues(f"Bị cáo đi {city} rồi về.") == "Bị cáo đi [ĐỊA DANH] rồi về."
+
+
+@pytest.mark.parametrize(
     "opening",
     ["Tại cáo trạng số", "Tại bản cáo trạng số", "Bản cáo trạng số", "Cáo trạng số"],
 )

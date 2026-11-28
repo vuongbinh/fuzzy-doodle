@@ -5,17 +5,27 @@ import unicodedata
 from collections.abc import Iterable
 
 from src.sentencing_extract import ruling_start
+from src.sentencing_places import (
+    CITY,
+    COMMUNES,
+    DISTRICTS,
+    HAMLETS,
+    HCMC,
+    PROVINCE,
+)
 
-_HEADING_PREFIX = r"^[ \t#*_]*(?:\d+[.)][ \t#*_]*)?"
-_HEADING_SUFFIX = r"[ \t#*_:.,;]*$"
+HEADING_START = r"^[ \t#*_]*"
+HEADING_END = r"[ \t#*_:.,;]*$"
+OF_THE_COURT = r"\s+CỦA\s+T[ÒO]A\s+ÁN"
+_NUMBERED_START = HEADING_START + r"(?:\d+[.)][ \t#*_]*)?"
 _FACTS = re.compile(
-    _HEADING_PREFIX + r"NỘI\s+DUNG\s+VỤ\s+ÁN(?:\s+HÌNH\s+SỰ)?" + _HEADING_SUFFIX,
+    _NUMBERED_START + r"NỘI\s+DUNG\s+VỤ\s+ÁN(?:\s+HÌNH\s+SỰ)?" + HEADING_END,
     re.IGNORECASE | re.MULTILINE,
 )
 _REASONING = re.compile(
-    _HEADING_PREFIX
-    + r"(?:NHẬN\s+ĐỊNH(?:\s+CỦA\s+T[ÒO]A\s+ÁN)?|(?:HỘI\s+ĐỒNG\s+XÉT\s+XỬ\s+)?XÉT\s+THẤY)"
-    + _HEADING_SUFFIX,
+    _NUMBERED_START
+    + rf"(?:NHẬN\s+ĐỊNH(?:{OF_THE_COURT})?|(?:HỘI\s+ĐỒNG\s+XÉT\s+XỬ\s+)?XÉT\s+THẤY)"
+    + HEADING_END,
     re.IGNORECASE | re.MULTILINE,
 )
 _PROSECUTION = re.compile(
@@ -31,20 +41,30 @@ _OUTCOME = re.compile(
     r"|thời\s+gian\s+(?:chấp\s+hành|thử\s+thách))\b",
     re.IGNORECASE,
 )
+
+
+def _words(phrases: Iterable[str]) -> str:
+    return "|".join(r"\s+".join(phrase.split()) for phrase in phrases)
+
+
+# Court names stop at district level and also use abbreviations.
 _COURT_LOCALITY = re.compile(
-    r"\b(?:tỉnh|thành\s+phố|thị\s+xã|quận|huyện|TP\.|Q\.|H\.)\s*([^,;\n()]+)",
+    rf"\b(?:{_words((PROVINCE, CITY, *DISTRICTS))}|TP\.|Q\.|H\.)\s*([^,;\n()]+)",
     re.IGNORECASE,
 )
 
-
-_VENUE = (
-    r"tỉnh|thành\s+phố|thị\s+xã|phường|xã|thị\s+trấn|quận|huyện|đặc\s+khu|khu\s+vực"
-    r"|thôn|xóm|ấp|bản|buôn|làng|khu\s+phố|khu\s+dân\s+cư|tổ(?:\s+dân\s+phố)?"
-    r"|đường|phố|hẻm|ngõ|ngách|quốc\s+lộ|tỉnh\s+lộ|cầu"
-    r"|khu\s+công\s+nghiệp|chợ|bến\s+xe|bệnh\s+viện|trường"
-    r"|công\s+an|(?:tòa|toà)\s+án\s+nhân\s+dân|tand|ubnd|ủy\s+ban\s+nhân\s+dân"
-    r"|TP\.?|Q\.|H\."
+# _ADDRESS swallows the rest of a sentence, so it takes administrative units only.
+# A named venue is short, so it also takes streets, hamlet-like words and institutions.
+_ADMIN_UNITS = (PROVINCE, CITY, *DISTRICTS, *COMMUNES, *HAMLETS)
+_VENUE_PHRASES = (
+    *_ADMIN_UNITS,
+    *("đặc khu", "khu vực", "bản", "buôn", "làng", "khu phố", "khu dân cư"),
+    *("tổ dân phố", "tổ", "đường", "phố", "hẻm", "ngõ", "ngách", "quốc lộ"),
+    *("tỉnh lộ", "cầu", "khu công nghiệp", "chợ", "bến xe", "bệnh viện", "trường"),
+    *("công an", "tòa án nhân dân", "toà án nhân dân", "tand", "ubnd"),
+    "ủy ban nhân dân",
 )
+_VENUE = _words(_VENUE_PHRASES) + r"|TP\.?|Q\.|H\."
 _UPPER = "A-ZÀÁẢÃẠĂẰẮẲẴẶÂẦẤẨẪẬĐÈÉẺẼẸÊỀẾỂỄỆÌÍỈĨỊÒÓỎÕỌÔỒỐỔỖỘƠỜỚỞỠỢÙÚỦŨỤƯỪỨỬỮỰỲÝỶỸỴ"
 _TITLE = rf"[{_UPPER}][^\W\d_]*\d*"
 _NAMED_VENUE = re.compile(
@@ -57,7 +77,7 @@ _ADDRESS = re.compile(
     r"\b(?:địa\s+chỉ|nơi\s+(?:cư\s+trú|thường\s+trú|tạm\s+trú)|hộ\s+khẩu\s+thường\s+trú)"
     r"[ \t]*(?::|là\b|tại\b)[ \t]*[^.;!?\r\n]+"
     r"|\b(?:tại|thuộc|trên\s+địa\s+bàn)\s+"
-    r"(?:tỉnh|thành\s+phố|thị\s+xã|phường|xã|thị\s+trấn|quận|huyện|thôn|xóm|ấp)\s+"
+    rf"(?:{_words(_ADMIN_UNITS)})\s+"
     r"[^\W\d_][^.;!?\r\n]*",
     re.IGNORECASE,
 )
@@ -78,8 +98,10 @@ _UNRESOLVED_PLATE = re.compile(
 _STANDALONE_PLATE = re.compile(
     r"(?<!\w)\d{2}[ -]?[A-Z](?:[0-9]|[A-Z])?(?:\s*[-–.]\s*|\s+)\d{3}(?:\.\d{2}|\d{1,2})(?!\w)",
 )
+# Every spelling of Ho Chi Minh City, with or without its city prefix.
 _CITY_ALIAS = re.compile(
-    r"\b(?:(?:thành\s+ph\s*ố|TP\.?)\s*)?Hồ\s+Chí\s+Minh\b|\bTP\.?\s*HCM\b",
+    rf"\b(?:(?:thành\s+ph\s*ố|TP\.?)\s*)?{_words((HCMC,))}\b"
+    r"|\b(?:TP\.?\s*)?HCM\b|\bSài\s+Gòn\b",
     re.IGNORECASE,
 )
 

@@ -11,6 +11,8 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
 
+from src.sentencing_places import CITY, DISTRICTS, HCMC, PROVINCE
+
 PROVINCE_SOURCE = (
     "https://congbao.cdnchinhphu.vn/CongBaoCP/VanBan/2025/6/45050/"
     "56708-1-2025773-774202-2025-qh15.pdf"
@@ -19,6 +21,7 @@ COURT_SOURCE = "https://vanban.chinhphu.vn/?docid=214391&pageid=27160"
 HUE_SOURCE = "https://vanban.chinhphu.vn/?classid=0&docid=211916&pageid=27160"
 COURT_REFORM_DATE = date(2025, 7, 1)
 HUE_CITY_DATE = date(2025, 1, 1)
+HCMC_PROVINCE = f"Thành phố {HCMC}"
 
 # Resolution 202/2025/QH15, Article 1(1–24). The first entry is the 2025 name.
 MERGERS = (
@@ -37,7 +40,7 @@ MERGERS = (
     ("Khánh Hòa", "Ninh Thuận"),
     ("Lâm Đồng", "Đắk Nông", "Bình Thuận"),
     ("Đắk Lắk", "Phú Yên"),
-    ("Thành phố Hồ Chí Minh", "Bà Rịa - Vũng Tàu", "Bình Dương"),
+    (HCMC_PROVINCE, "Bà Rịa - Vũng Tàu", "Bình Dương"),
     ("Đồng Nai", "Bình Phước"),
     ("Tây Ninh", "Long An"),
     ("Cần Thơ", "Sóc Trăng", "Hậu Giang"),
@@ -64,7 +67,7 @@ CENTRAL_CITIES = frozenset(
         "Hà Nội",
         "Hải Phòng",
         "Đà Nẵng",
-        "Thành phố Hồ Chí Minh",
+        HCMC_PROVINCE,
         "Cần Thơ",
         "Huế",
     )
@@ -75,12 +78,15 @@ TO_2025.update({name: name for name in UNCHANGED})
 TO_2025["Thừa Thiên Huế"] = "Huế"
 
 COURT_PREFIX = re.compile(r"^(?:tòa án nhân dân|toà án nhân dân|tand)\s+")
-CITY_PREFIX = re.compile(r"^(?:thành phố|tp)\s+")
+# Court keys are normalised, so the city abbreviation has no dot.
+_CITY_WORDS = f"{CITY}|tp"
+CITY_PREFIX = re.compile(rf"^(?:{_CITY_WORDS})\s+")
 REGIONAL = re.compile(r"^khu vực [1-9]\d* (.+)$")
-DISTRICT = re.compile(r"^(?:huyện|quận|thị xã|thành phố|tp)\s+(.+)$")
-DISTRICT_PROVINCE = re.compile(r"^(.+?) (tỉnh|thành phố|tp) (.+)$")
+DISTRICT = re.compile(rf"^(?:{'|'.join(DISTRICTS)}|{_CITY_WORDS})\s+(.+)$")
+DISTRICT_PROVINCE = re.compile(rf"^(.+?) ({PROVINCE}|{_CITY_WORDS}) (.+)$")
 NON_NAME = re.compile(
-    r"\b(?:tỉnh|thành phố|tp|tại|trú|xét xử|phiên tòa|phiên toà|cộng h[oò]a|nhân dân)\b"
+    rf"\b(?:{PROVINCE}|{_CITY_WORDS}|tại|trú|xét xử|phiên tòa|phiên toà"
+    r"|cộng h[oò]a|nhân dân)\b"
 )
 
 
@@ -109,7 +115,7 @@ def _key(value: str) -> str:
 PROVINCE_NAMES = {_key(name): name for name in TO_2025}
 PROVINCE_NAMES.update(
     {
-        "hồ chí minh": "Thành phố Hồ Chí Minh",
+        HCMC.casefold(): HCMC_PROVINCE,
         "hoà bình": "Hòa Bình",
         "khánh hoà": "Khánh Hòa",
         "thanh hoá": "Thanh Hóa",

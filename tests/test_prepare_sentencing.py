@@ -42,3 +42,19 @@ def test_prepare_detects_duplicate_defendant():
     )
     with pytest.raises(ValueError, match="Duplicate defendant"):
         list(modeling_rows(documents, [row, row]))
+
+
+def test_prepare_rejects_duplicate_publications_with_separate_ids():
+    documents = [
+        {"doc_name": doc, "issued_date": "2024-01-05", "markdown": "Same judgment."}
+        for doc in ("one", "two")
+    ]
+    annotations = [
+        dict(
+            doc_name=doc, defendant_id="1", approved=True, province="A",
+            offense="Test offense", article="1(2)", text="Approved facts.", months=18,
+        )
+        for doc in ("one", "two")
+    ]
+    with pytest.raises(ValueError, match="duplicate full text"):
+        list(modeling_rows(documents, annotations))

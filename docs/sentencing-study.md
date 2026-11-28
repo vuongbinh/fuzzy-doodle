@@ -67,3 +67,27 @@ Sau khi sửa quy tắc trên mẫu 18 bản án, phiên bản hiện tại đư
 Mẫu 10 bị cáo đã đối chiếu được chia thành 5 bản án trước ngày 2022-01-01, 2 bản án hiệu chỉnh từ năm 2022 đến 2024, và 3 bản án kiểm định từ ngày 2025-01-01. Lượt chạy VnCoreNLP, PhoBERT trên CUDA và LightGBM đã lưu cả hai mô hình LightGBM, ngữ vựng biến có cấu trúc, sai số và dự đoán ngoài mẫu. Ba dòng kiểm định thuộc ba tỉnh khác nhau. Cả ba đều bị gắn cờ thiếu hỗ trợ theo cấu hình báo cáo mặc định.
 
 Để xuất toàn văn bản án thuộc cohort vào thư mục dữ liệu cục bộ, chạy script kiểm kê với `--all-documents`, rồi dùng `documents.jsonl` thay `pilot.jsonl` khi tạo danh sách ứng viên. Để mở rộng nghiên cứu cần kiểm định độ bao phủ theo nhóm và chuẩn hóa trường tội danh, điều khoản, địa phương và văn bản đã loại bỏ tín hiệu lộ nhãn.
+
+## Tạo bản nháp để đối chiếu ở quy mô lớn
+
+```powershell
+python -m scripts.prefill_sentencing data/sentencing/documents.jsonl data/sentencing/candidates.jsonl data/sentencing/drafts.jsonl --summary data/sentencing/prefill-summary.json
+```
+
+Script ghép các dòng theo đúng thứ tự định danh và ghi một bản nháp khi có một mức tù ứng viên, địa phương xác định được, một tội danh gắn với điều khoản và đoạn tình tiết trích xuất được. Các bản nháp có `approved: false`. Đối chiếu mức tù, bị cáo, tội danh và địa phương với bản án. Kiểm tra đoạn tình tiết để loại các câu tiết lộ mức án, đề xuất hình phạt, tên tòa hoặc địa danh. Mã điều khoản dạng `BLHS2015:249.1` biểu diễn khoản 1 Điều 249. Dấu `?` biểu thị bản nháp chưa xác định năm của bộ luật.
+
+Địa phương được giữ theo tên lúc ban hành và tên theo địa giới năm 2025. Kết quả kiểm kê theo năm giải được 140.167/225.511 bản án với quy tắc thận trọng. Thêm 9.190 bản cần ngày chính xác để xử lý giao thời. Các tên tòa huyện không kèm tỉnh có thể được bổ sung qua CSV `--court-aliases` với các cột `court,province_at_issue,valid_from,valid_to,source`. Nguồn địa giới và tổ chức tòa gồm [Nghị quyết 202/2025/QH15](https://vanban.chinhphu.vn/?docid=213930&pageid=27160) và [Nghị quyết 81/2025/UBTVQH15](https://vanban.chinhphu.vn/?docid=214391&pageid=27160).
+
+## Kiểm kê toàn bộ bản phát hành
+
+Trên 225.511 bản án có ngày ban hành trong phạm vi, bộ trích xuất nhận diện được phần quyết định ở 218.637 bản và đề xuất 156.988 mức tù trong 132.269 bản án. Đây là số ứng viên, gồm cả bản sao trùng toàn văn nếu nguồn cấp mã định danh khác nhau. Kiểm tra SHA-256 cho thấy có 4.462 dòng trùng toàn văn. Bước chuẩn bị dữ liệu mô hình phát hiện ngay nếu hai bản sao có cùng toàn văn được duyệt dưới hai mã bản án.
+
+Với ngày ban hành chính xác, quy tắc tỉnh ánh xạ được 149.304/225.511 bản án và 89.420/132.269 bản án có ứng viên mức tù. Đây là tỷ lệ bao phủ của quy tắc; bỏ sót và nhầm định danh cần được định lượng trong mẫu kiểm toán trước khi dùng để so sánh tỉnh.
+
+Lượt tạo bản nháp trên toàn bộ dữ liệu tạo 12.023 bản nháp, có đại diện từ 34 địa phương theo địa giới năm 2025. Trong số này 9.552 bản nháp chưa xác định được năm của bộ luật. Trong chuỗi lọc tuần tự, 111.562 bản án có số ứng viên khác một, 36.709 bản chưa xác định được tỉnh, 62.401 bản chưa ghép được tội danh với điều khoản và 2.816 bản chưa lấy được đoạn tình tiết theo quy tắc. Mỗi bản án bị loại được đếm ở bước đầu tiên gặp lỗi.
+
+Trong mẫu đối chiếu 20 bản nháp từ cả chín năm, ngày ban hành, tỉnh tại thời điểm xét xử và tỉnh theo địa giới năm 2025 khớp với bản gốc ở cả 20. Mẫu chỉ lấy từ những bản nháp đã ánh xạ được tỉnh. Tất cả 20 đoạn tình tiết ban đầu vẫn chứa dấu hiệu địa lý cấp dưới tỉnh hoặc thông tin địa chỉ khác. Mười đoạn có tham chiếu giống biển số xe. Không phát hiện câu tuyên hoặc đề nghị mức án theo các mẫu câu được kiểm tra.
+
+Trong cùng mẫu 20 bản nháp, đối chiếu với bản gốc xác nhận đúng bị cáo, thời hạn tù và tội danh ở 20/20. Có 19/20 bản nháp được xác nhận về điều và khoản. Một bản gốc ghi điều khoản khác nhau giữa phần nhận định và phần quyết định. Trong 9 bản có năm bộ luật ghi rõ tại đoạn áp dụng liên quan, bản nháp giữ được năm ở 5 bản.
+
+Sau một lượt làm mờ địa chỉ, địa danh đã biết và biển số, bộ rà soát theo mẫu câu không còn gắn cờ địa lý ở 20 đoạn ban đầu hoặc 20 đoạn khác chưa dùng để sửa quy tắc. Một đoạn trong mẫu thứ hai vẫn có ngôn ngữ của giai đoạn truy tố, không kèm mức tù bằng số. Đánh giá theo mẫu câu có thể bỏ sót địa danh hoặc dấu hiệu gián tiếp. Các bản nháp vẫn cần đối chiếu trước khi dùng cho nghiên cứu.

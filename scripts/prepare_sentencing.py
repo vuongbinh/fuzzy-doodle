@@ -1,6 +1,7 @@
 """Export extraction candidates or assemble reviewer-approved modeling rows."""
 
 import argparse
+import hashlib
 import json
 import math
 import unicodedata
@@ -41,17 +42,24 @@ def candidates(documents):
 
 def modeling_rows(documents, annotations):
     dates = {}
+    content_hashes = {}
     for doc in documents:
         doc_name = doc["doc_name"]
         if doc_name in dates:
             raise ValueError(f"Duplicate source judgment {doc_name}")
         dates[doc_name] = date.fromisoformat(doc["issued_date"]).isoformat()
+        if doc.get("markdown"):
+            content_hashes[doc_name] = hashlib.sha256(doc["markdown"].encode()).digest()
 
     seen = set()
+    content_owners = {}
     for annotation in annotations:
         if annotation.get("approved") is not True:
             continue
         doc_name = annotation["doc_name"]
+        content_hash = content_hashes.get(doc_name)
+        if content_hash is not None and content_owners.setdefault(content_hash, doc_name) != doc_name:
+            raise ValueError(f"Approved judgments have duplicate full text at {doc_name}")
         defendant_id = annotation["defendant_id"]
         if not isinstance(defendant_id, str) or not defendant_id.strip():
             raise ValueError(f"Missing defendant ID in {doc_name}")

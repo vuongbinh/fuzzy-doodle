@@ -83,6 +83,8 @@ def modeling_rows(documents, annotations):
             if not is_text(value):
                 raise ValueError(f"Missing {field} in {doc_name}")
             row[field] = value.strip()
+        if "?" in row["article"]:
+            raise ValueError(f"Unresolved law code year in article of {doc_name}")
         months = annotation["months"]
         if not is_finite_number(months) or months <= 0:
             raise ValueError(f"Invalid prison duration in {doc_name}")

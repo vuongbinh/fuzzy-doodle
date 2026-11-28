@@ -31,6 +31,14 @@ Kết quả mặc định ở `data/sentencing`. Dùng `--sample-per-year 5` đ�
 
 ## Quy trình chạy thử
 
+Cài phụ thuộc của pipeline.
+
+```powershell
+uv sync --group sentencing
+```
+
+Nhóm `sentencing` trong `pyproject.toml` gồm DuckDB, LightGBM, py-vncorenlp, scikit-learn và Transformers. NumPy và PyTorch thuộc phụ thuộc chính của dự án. Chạy các lệnh `python` bên dưới trong môi trường `.venv` vừa đồng bộ.
+
 Tạo danh sách ứng viên từ mẫu đã tải.
 
 ```powershell
@@ -45,7 +53,9 @@ python scripts/train_sentencing.py data/sentencing/curated.jsonl --output-dir da
 python scripts/report_sentencing.py data/sentencing/model/residuals.jsonl --output data/sentencing/province-report.json
 ```
 
-Chế độ `--structured-only` cần NumPy, scikit-learn và LightGBM. Với mô hình lai, thay cờ này bằng `--vncorenlp-dir` trỏ đến bản VnCoreNLP đã cài hoặc dùng `--word-segmented` khi văn bản đã được tách từ. Mô hình lai cần thêm Transformers và PyTorch. Chạy VnCoreNLP qua `py-vncorenlp` cần Java. Ghim `--revision` của mô hình PhoBERT khi ghi kết quả nghiên cứu.
+Chế độ `--structured-only` cần NumPy, scikit-learn và LightGBM. Với mô hình lai, thay cờ này bằng `--vncorenlp-dir` trỏ đến bản VnCoreNLP đã cài hoặc dùng `--word-segmented` khi văn bản đã được tách từ. Mô hình lai cần thêm Transformers và PyTorch. Chạy VnCoreNLP qua `py-vncorenlp` cần Java. Với bộ mã hóa mặc định `vinai/phobert-base-v2`, nếu không truyền `--revision` thì script ghim commit `86cd7fd4c148980922ac11a2cf5e257f2ba639e1`. Khi đổi mô hình bằng `--model`, cần tự truyền `--revision` trước khi ghi kết quả nghiên cứu. Ở mô hình lai, `metrics.json` lưu tên mô hình và revision đã dùng.
+
+Dự đoán của hai mô hình LightGBM được chặn dưới ở 0 tháng trước khi tính MAE, RMSE và sai số; `metrics.json` ghi mức chặn này ở `prediction_floor_months`. Mỗi dòng trong `residuals.jsonl` có `doc_name` và `defendant_id`. `prepare_sentencing` giữ `defendant_id` từ tệp annotations. Nếu tệp đầu vào của bước huấn luyện không có trường này, giá trị trong `residuals.jsonl` là `null`.
 
 Phiên bản đầu của bộ trích xuất trả về 23 ứng viên từ 21/45 bản án phát triển. Bộ nhận diện hiện ưu tiên một mức tù có thời hạn xác định và bỏ qua một số trường hợp tổng hợp hoặc mơ hồ. Các số liệu mô hình và chênh lệch tỉnh cần một tập nhãn đã qua đối chiếu đủ lớn.
 
@@ -66,15 +76,21 @@ Sau khi sửa quy tắc trên mẫu 18 bản án, phiên bản hiện tại đư
 
 Mẫu 10 bị cáo đã đối chiếu được chia thành 5 bản án trước ngày 2022-01-01, 2 bản án hiệu chỉnh từ năm 2022 đến 2024, và 3 bản án kiểm định từ ngày 2025-01-01. Lượt chạy VnCoreNLP, PhoBERT trên CUDA và LightGBM đã lưu cả hai mô hình LightGBM, ngữ vựng biến có cấu trúc, sai số và dự đoán ngoài mẫu. Ba dòng kiểm định thuộc ba tỉnh khác nhau. Cả ba đều bị gắn cờ thiếu hỗ trợ theo cấu hình báo cáo mặc định.
 
+Lượt chạy lại được lưu ở `data/sentencing/genuine-reviewed-output/`. Đầu vào `data/sentencing/curated-reviewed-smoke.jsonl` gồm 10 dòng bị cáo của mẫu trên, có thêm `defendant_id`, và cách chia vẫn là 5, 2 và 3 bản án với `--validation-start 2022-01-01` và `--test-start 2025-01-01`. `metrics.json` ghi revision PhoBERT mặc định đã ghim, tách từ bằng VnCoreNLP, `batch_size` 16, `max_chunks` 8 và `prediction_floor_months` 0. Cả 3 dòng sai số có `defendant_id`, không có dự đoán âm, và cả 3 tỉnh vẫn bị gắn cờ thiếu hỗ trợ. Mẫu này chỉ đủ để kiểm tra các bước nối được với nhau.
+
 Để xuất toàn văn bản án thuộc cohort vào thư mục dữ liệu cục bộ, chạy script kiểm kê với `--all-documents`, rồi dùng `documents.jsonl` thay `pilot.jsonl` khi tạo danh sách ứng viên. Để mở rộng nghiên cứu cần kiểm định độ bao phủ theo nhóm và chuẩn hóa trường tội danh, điều khoản, địa phương và văn bản đã loại bỏ tín hiệu lộ nhãn.
 
 ## Tạo bản nháp để đối chiếu ở quy mô lớn
 
 ```powershell
-python -m scripts.prefill_sentencing data/sentencing/documents.jsonl data/sentencing/candidates.jsonl data/sentencing/drafts.jsonl --summary data/sentencing/prefill-summary.json
+python -m scripts.prefill_sentencing data/sentencing/documents.jsonl data/sentencing/candidates.jsonl data/sentencing/drafts-closeout.jsonl --summary data/sentencing/prefill-closeout-summary.json
 ```
 
 Script ghép các dòng theo đúng thứ tự định danh và ghi một bản nháp khi có một mức tù ứng viên, địa phương xác định được, một tội danh gắn với điều khoản và đoạn tình tiết trích xuất được. Các bản nháp có `approved: false`. Đối chiếu mức tù, bị cáo, tội danh và địa phương với bản án. Kiểm tra đoạn tình tiết để loại các câu tiết lộ mức án, đề xuất hình phạt, tên tòa hoặc địa danh. Mã điều khoản dạng `BLHS2015:249.1` biểu diễn khoản 1 Điều 249. Dấu `?` biểu thị bản nháp chưa xác định năm của bộ luật.
+
+Khi trích điều khoản, script đối chiếu với một đoạn áp dụng trong phần quyết định, tức đoạn mở đầu bằng "áp dụng", "căn cứ", "căn cứ vào" hoặc "căn cứ áp dụng" và đi liền sau là điểm, khoản hoặc điều. Script lấy đoạn đầu tiên nằm giữa câu tuyên bố phạm tội và câu tuyên phạt; nếu ở đó không có, nó lấy đoạn đầu tiên đứng trước câu tuyên bố. Khi đoạn này có ghi khoản mà số điều khác với điều đã gắn với tội danh, hoặc số khoản khác với khoản đã gắn, bản án không tạo bản nháp và được đếm vào `unresolved_charge`. Giới hạn đã biết: nếu đoạn được lấy không ghi khoản (dạng "Áp dụng Điều ..."), script không so nó với phần nhận định, và cũng không xét tiếp đoạn trích dẫn có ghi khoản đứng sau. Quy tắc cũng không phân biệt bộ luật được trích, nên một đoạn dẫn luật tố tụng đứng đầu có thể khiến bản án bị bỏ qua. Người đối chiếu vẫn cần kiểm tra điều khoản của từng bản nháp.
+
+Đoạn tình tiết được cắt trước phần quyết định, tiêu đề nhận định hoặc dấu hiệu mở đầu giai đoạn truy tố mà quy tắc nhận ra: nhắc đến đại diện viện kiểm sát hay kiểm sát viên, hoặc "tại cáo trạng", "tại bản cáo trạng", "cáo trạng số", "bản cáo trạng số" ở đầu dòng hay đầu câu. Do ranh giới đầu dòng tính cả những dòng bị ngắt giữa câu, đoạn tình tiết có thể bị cắt giữa chừng. Nếu đoạn sau khi cắt vẫn chứa mẫu câu về kết quả xét xử thì bản án không tạo bản nháp.
 
 Địa phương được giữ theo tên lúc ban hành và tên theo địa giới năm 2025. Kết quả kiểm kê theo năm giải được 140.167/225.511 bản án với quy tắc thận trọng. Thêm 9.190 bản cần ngày chính xác để xử lý giao thời. Các tên tòa huyện không kèm tỉnh có thể được bổ sung qua CSV `--court-aliases` với các cột `court,province_at_issue,valid_from,valid_to,source`. Nguồn địa giới và tổ chức tòa gồm [Nghị quyết 202/2025/QH15](https://vanban.chinhphu.vn/?docid=213930&pageid=27160) và [Nghị quyết 81/2025/UBTVQH15](https://vanban.chinhphu.vn/?docid=214391&pageid=27160).
 
@@ -84,7 +100,25 @@ Trên 225.511 bản án có ngày ban hành trong phạm vi, bộ trích xuất 
 
 Với ngày ban hành chính xác, quy tắc tỉnh ánh xạ được 149.304/225.511 bản án và 89.420/132.269 bản án có ứng viên mức tù. Đây là tỷ lệ bao phủ của quy tắc; bỏ sót và nhầm định danh cần được định lượng trong mẫu kiểm toán trước khi dùng để so sánh tỉnh.
 
-Lượt tạo bản nháp trên toàn bộ dữ liệu tạo 12.023 bản nháp, có đại diện từ 34 địa phương theo địa giới năm 2025. Trong số này 9.552 bản nháp chưa xác định được năm của bộ luật. Trong chuỗi lọc tuần tự, 111.562 bản án có số ứng viên khác một, 36.709 bản chưa xác định được tỉnh, 62.401 bản chưa ghép được tội danh với điều khoản và 2.816 bản chưa lấy được đoạn tình tiết theo quy tắc. Mỗi bản án bị loại được đếm ở bước đầu tiên gặp lỗi.
+Lượt tạo bản nháp trên toàn bộ dữ liệu với quy tắc hiện tại tạo 13.342 bản nháp, có đại diện từ 34 địa phương theo địa giới năm 2025. Trong số này 10.642 bản nháp chưa xác định được năm của bộ luật. Trong chuỗi lọc tuần tự, 111.562 bản án có số ứng viên khác một, 36.709 bản chưa xác định được tỉnh, 62.553 bản chưa ghép được tội danh với điều khoản (gồm cả trường hợp bỏ qua do điều khoản mâu thuẫn) và 1.345 bản chưa lấy được đoạn tình tiết theo quy tắc. Mỗi bản án bị loại được đếm ở bước đầu tiên gặp lỗi. Số liệu lấy từ `data/sentencing/drafts-closeout.jsonl` và `data/sentencing/prefill-closeout-summary.json`.
+
+Rà soát tự động trên trường `text` của 13.342 bản nháp này cho kết quả sau. Các cụm từ trong bảng được đếm không phân biệt hoa thường và tính cả khi bị ngắt dòng.
+
+| Dấu hiệu kiểm tra | Số bản nháp |
+|---|---:|
+| Khớp `_STANDALONE_PLATE` | 0 |
+| Khớp `_CITY_ALIAS` | 0 |
+| Khớp `_PROSECUTION` | 0 |
+| Khớp `_OUTCOME` | 0 |
+| Có "cáo trạng" | 816 |
+| Trong đó đoạn cũng có "truy tố" hoặc "đề nghị" ở vị trí bất kỳ | 741 |
+| Có "cáo trạng số" | 370 |
+| Có "truy tố" | 1.762 |
+| Có chuỗi giống biển số viết liền | 17 |
+
+Bốn mẫu đầu được lấy từ `src.sentencing_facts` và cũng là mẫu pipeline dùng để che, cắt hoặc loại đoạn. Vì vậy bốn số 0 chỉ xác nhận bước lọc đã được áp dụng, không cho biết còn rò rỉ ở dạng khác hay không. Các số về "cáo trạng" và "truy tố" cho thấy ngôn ngữ của giai đoạn truy tố vẫn còn trong bản nháp. Chẳng hạn, "cáo trạng số" chỉ là ranh giới cắt khi cụm này, kể cả khi có "bản", "tại" hoặc "tại bản" đứng trước, nằm ở đầu dòng hay sau dấu `.`, `!`, `?`, `;`; ở vị trí khác nó được giữ lại. Dòng cuối dùng một mẫu dò riêng cho dạng hai chữ số, một hoặc hai chữ cái hoa, rồi 4–6 chữ số viết liền (hoặc 3–4 chữ số, dấu chấm và 2 chữ số). Trong 17 bản này, 12 bản có từ chỉ xe hoặc biển số trong 60 ký tự đứng trước. Các trường hợp được đếm bằng máy và chưa đối chiếu từng đoạn. Cần loại phần còn sót trước khi dùng văn bản để huấn luyện.
+
+Ba đoạn dưới đây là kết quả đối chiếu thủ công đo trên các bản nháp tạo trước lần đổi quy tắc này. Chúng chưa được đo lại trên `drafts-closeout.jsonl`.
 
 Trong mẫu đối chiếu 20 bản nháp từ cả chín năm, ngày ban hành, tỉnh tại thời điểm xét xử và tỉnh theo địa giới năm 2025 khớp với bản gốc ở cả 20. Mẫu chỉ lấy từ những bản nháp đã ánh xạ được tỉnh. Tất cả 20 đoạn tình tiết ban đầu vẫn chứa dấu hiệu địa lý cấp dưới tỉnh hoặc thông tin địa chỉ khác. Mười đoạn có tham chiếu giống biển số xe. Không phát hiện câu tuyên hoặc đề nghị mức án theo các mẫu câu được kiểm tra.
 

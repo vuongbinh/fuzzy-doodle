@@ -13,7 +13,7 @@ class Charge(TypedDict):
     article: str
 
 
-# Unlike the facts cut, charge findings need the full, unnumbered heading.
+# Narrower than the facts cut: charge findings take the full, unnumbered heading only.
 _FINDINGS = re.compile(
     HEADING_START + r"NHẬN\s+ĐỊNH" + OF_THE_COURT + HEADING_END,
     re.IGNORECASE | re.MULTILINE,

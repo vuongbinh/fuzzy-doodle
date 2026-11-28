@@ -4,7 +4,7 @@ import re
 import unicodedata
 from collections.abc import Iterable
 
-from src.sentencing_extract import ruling_start
+from src.sentencing_extract import PENALTY_VERB, ruling_start
 from src.sentencing_places import (
     CITY,
     COMMUNES,
@@ -35,16 +35,31 @@ _PROSECUTION = re.compile(
     r"(?:tại\s+(?:bản\s+)?cáo\s+trạng|(?:bản\s+)?cáo\s+trạng\s+số)\b",
     re.IGNORECASE | re.MULTILINE,
 )
-_OUTCOME = re.compile(
-    r"\b(?:xử\s+phạt|tuyên\s+(?:phạt|án)|phạt\s+tù|(?:năm|tháng|ngày)\s+t[ùũ]"
-    r"|t[ùũ]\s+chung\s+thân|tử\s+hình|án\s+treo|mức\s+án|hình\s+phạt\s+chung"
-    r"|thời\s+gian\s+(?:chấp\s+hành|thử\s+thách))\b",
-    re.IGNORECASE,
-)
 
 
 def _words(phrases: Iterable[str]) -> str:
     return "|".join(r"\s+".join(phrase.split()) for phrase in phrases)
+
+
+def _spaced(phrase: str) -> str:
+    """Match a phrase even where PDF text put a space inside one of its words."""
+    return r"\s+".join(
+        r"\s?".join(re.findall(r"\[[^]]*]|.", word)) for word in phrase.split()
+    )
+
+
+_PENALTY = rf"(?:{PENALTY_VERB}|{_spaced('phạt')})"
+_PRISON = _spaced("t[ùũ]")
+_OUTCOME = re.compile(
+    rf"\b(?:(?:{_spaced('xử')}|{_spaced('tuyên')})\s+{_PENALTY}"
+    rf"|{_PENALTY}\s+{_PRISON}"
+    rf"|(?:{_spaced('năm')}|{_spaced('tháng')}|{_spaced('ngày')})\s+{_PRISON}"
+    rf"|{_PRISON}\s+{_spaced('chung thân')}"
+    rf"|{_spaced('hình')}\s+{_PENALTY}\s+{_spaced('chung')}"
+    rf"|{_spaced('thời gian')}\s+(?:{_spaced('chấp hành')}|{_spaced('thử thách')})"
+    rf"|{'|'.join(map(_spaced, ('tuyên án', 'tử hình', 'án treo', 'mức án')))})\b",
+    re.IGNORECASE,
+)
 
 
 # Court names stop at district level and also use abbreviations.
@@ -64,13 +79,15 @@ _VENUE_PHRASES = (
     *("công an", "tòa án nhân dân", "toà án nhân dân", "tand", "ubnd"),
     "ủy ban nhân dân",
 )
-_VENUE = _words(_VENUE_PHRASES) + r"|TP\.?|Q\.|H\."
+_VENUE = "|".join(map(_spaced, _VENUE_PHRASES)) + r"|TP\.?|Q\.|H\."
 _UPPER = "A-ZÀÁẢÃẠĂẰẮẲẴẶÂẦẤẨẪẬĐÈÉẺẼẸÊỀẾỂỄỆÌÍỈĨỊÒÓỎÕỌÔỒỐỔỖỘƠỜỚỞỠỢÙÚỦŨỤƯỪỨỬỮỰỲÝỶỸỴ"
 _TITLE = rf"[{_UPPER}][^\W\d_]*\d*"
+# A wrapped line continues a venue name. A blank line starts a new paragraph.
+_NAME_GAP = r"(?:[ \t]+|[ \t]*\n[ \t]*)"
 _NAMED_VENUE = re.compile(
-    rf"\b(?i:{_VENUE})(?:[ \t]+|(?<=\.)(?=[{_UPPER}\d]))"
-    rf"(?:(?i:số)[ \t]+)?(?:\[ĐỊA DANH\]|\d+[A-Za-z0-9]*(?:[./-][A-Za-z0-9]+)*"
-    rf"|{_TITLE}(?:[ \t]+{_TITLE})*)"
+    rf"\b(?i:{_VENUE})(?:{_NAME_GAP}|(?<=\.)(?=[{_UPPER}\d]))"
+    rf"(?:(?i:số){_NAME_GAP})?(?:\[ĐỊA DANH\]|\d+[A-Za-z0-9]*(?:[./-][A-Za-z0-9]+)*"
+    rf"|{_TITLE}(?:{_NAME_GAP}{_TITLE})*)"
     r"(?!\w)",
 )
 _ADDRESS = re.compile(
@@ -82,8 +99,9 @@ _ADDRESS = re.compile(
     re.IGNORECASE,
 )
 _PLATE_PREFIX = r"(?:BKS|biển\s+(?:kiểm\s+soát|số)(?:\s+xe)?)"
+_SERIES = "[A-ZĐ]"
 _PLATE_NUMBER = (
-    r"\d{2}\s*[-–.]?\s*[A-Z]\s*\d?\s*[-–.:]?\s*\d{3,6}(?:\s*[.-]\s*\d{1,3})?"
+    rf"\d{{2}}\s*[-–.]?\s*{_SERIES}\s*\d?\s*[-–.:]?\s*\d{{3,6}}(?:\s*[.-]\s*\d{{1,3}})?"
 )
 _PLATE = re.compile(
     rf"\b{_PLATE_PREFIX}\s*[:.]?\s*{_PLATE_NUMBER}(?!\w)",
@@ -96,7 +114,27 @@ _UNRESOLVED_PLATE = re.compile(
 
 
 _STANDALONE_PLATE = re.compile(
-    r"(?<!\w)\d{2}[ -]?[A-Z](?:[0-9]|[A-Z])?(?:\s*[-–.]\s*|\s+)\d{3}(?:\.\d{2}|\d{1,2})(?!\w)",
+    # Two letters, a space and a year form a case reference such as "12 HS 2019".
+    rf"(?<!\w)(?!\d{{2}}[ -]?{_SERIES}{{2}}\s+(?:19|20)\d{{2}}(?![\d.]))"
+    rf"\d{{2}}[ -]?{_SERIES}(?:[0-9]|{_SERIES})?(?:\s*[-–.]\s*|\s+)"
+    r"\d{3}(?:\.\d{2}|\d{1,2})(?!\w)"
+)
+# Series and number written together. A slash marks a case or statute number.
+_COMPACT_PLATE = re.compile(
+    rf"(?<![\w/])\d{{2}}{_SERIES}{{1,2}}(?:\d{{3,4}}\.\d{{2}}|\d{{4,6}})(?![\w/])"
+)
+# Short or partly hidden numbers still show the province, but look like other codes,
+# so they count only shortly after a vehicle word.
+_HYPHENATED_PLATE = re.compile(
+    rf"(?<![\w/])\d{{2}}(?:\s*[-–]\s*{_SERIES}{{1,2}}\d?\s*[-–.:]?"
+    rf"|[ .]?{_SERIES}{{1,2}}\d?\s*[-–:])"
+    r"\s*(?:…|[\dxXyY*…](?:[.-]?[\dxXyY*…])+)(?![\w/])"
+)
+_VEHICLE = re.compile(
+    r"\b(?:xe|BKS|BS|"
+    + "|".join(map(_spaced, ("biển", "kiểm soát", "đăng ký", "mô tô", "ô tô")))
+    + r")\b",
+    re.IGNORECASE,
 )
 # Every spelling of Ho Chi Minh City, with or without its city prefix.
 _CITY_ALIAS = re.compile(
@@ -116,6 +154,11 @@ def _redact(text: str, values: Iterable[str], replacement: str) -> str:
     return text
 
 
+def _mask_near_vehicle(match: re.Match[str]) -> str:
+    before = match.string[max(0, match.start() - 60) : match.start()]
+    return "[BIỂN SỐ]" if _VEHICLE.search(before) else match[0]
+
+
 def mask_venues(text: str, *, localities: Iterable[str] = ()) -> str:
     """Mask common venue cues in a draft for subsequent human review."""
     text = unicodedata.normalize("NFC", text)
@@ -124,6 +167,8 @@ def mask_venues(text: str, *, localities: Iterable[str] = ()) -> str:
     text = _PLATE.sub("[BIỂN SỐ]", text)
     text = _UNRESOLVED_PLATE.sub("[BIỂN SỐ]", text)
     text = _STANDALONE_PLATE.sub("[BIỂN SỐ]", text)
+    text = _COMPACT_PLATE.sub("[BIỂN SỐ]", text)
+    text = _HYPHENATED_PLATE.sub(_mask_near_vehicle, text)
     text = _NAMED_VENUE.sub("[ĐỊA DANH]", text)
     return _ADDRESS.sub("[ĐỊA DANH]", text).strip()
 

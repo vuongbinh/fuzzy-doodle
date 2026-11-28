@@ -128,6 +128,151 @@ def test_masks_standalone_plate_and_common_city_aliases():
 
 
 @pytest.mark.parametrize(
+    "venue",
+    [
+        "xã\nTân Lập",
+        "xã Tân\nLập",
+        "xã Tân \n Lập",
+        "huyện\n12",
+        "tổ số\n12",
+        "tổ\nsố 12",
+        "TP.\nThủ Đức",
+    ],
+)
+def test_masks_venues_wrapped_onto_the_next_line(venue):
+    from src.sentencing_facts import mask_venues
+
+    assert mask_venues(f"Bị cáo đến {venue} rồi về.") == (
+        "Bị cáo đến [ĐỊA DANH] rồi về."
+    )
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("Bị cáo về xã\n\nSau đó đi ngủ.", "Bị cáo về xã\n\nSau đó đi ngủ."),
+        (
+            "Bị cáo về xã Tân\n \nSau đó đi ngủ.",
+            "Bị cáo về [ĐỊA DANH]\n \nSau đó đi ngủ.",
+        ),
+    ],
+)
+def test_venue_names_stop_at_a_blank_line(source, expected):
+    from src.sentencing_facts import mask_venues
+
+    assert mask_venues(source) == expected
+
+
+@pytest.mark.parametrize(
+    "venue",
+    [
+        "Qu ận 7",
+        "huy ện Tân Lập",
+        "t ỉnh\nTân Lập",
+        "thành ph ố Tân Lập",
+        "x ã M1",
+        "phư ờng 3",
+        "th ị \ntrấn Tân Lập",
+        "c ông an Tân Lập",
+    ],
+)
+def test_masks_venue_cues_with_broken_spacing(venue):
+    from src.sentencing_facts import mask_venues
+
+    result = mask_venues(f"Bị cáo đến {venue} rồi về.")
+    assert result.replace("[ĐỊA DANH] [ĐỊA DANH]", "[ĐỊA DANH]") == (
+        "Bị cáo đến [ĐỊA DANH] rồi về."
+    )
+
+
+@pytest.mark.parametrize(
+    "outcome",
+    [
+        "bị ph ạt tù",
+        "bị p hạt tù",
+        "bị ph¹t tù",
+        "bị x ử ph ạt",
+        "bị xử p hạt",
+        "bị xử phạ t",
+        "nhận hai năm t ù",
+    ],
+)
+def test_rejects_outcome_phrases_with_broken_spacing(outcome):
+    document = f"NỘI DUNG VỤ ÁN\nTrước đây {outcome}.\nQUYẾT ĐỊNH\nNội dung"
+    assert prefill_facts(document) is None
+
+
+@pytest.mark.parametrize(
+    "plate",
+    [
+        "29A112345",
+        "29AB12345",
+        "29MĐ112345",
+        "29Đ11234",
+        "29A1234.56",
+        "29MĐ1 - 123.45",
+        "29Đ1-12345",
+        "29A1-123",
+        "29A1 – 123.xx",
+        "29A1-12XX",
+        "29A1-123.**",
+        "29AA – 123…",
+        "29A - …",
+        "29-A1 12xx",
+        "29-AA 123.xx",
+        "29A1 -\n123",
+    ],
+)
+def test_masks_compact_and_hyphenated_plates_near_vehicle_words(plate):
+    from src.sentencing_facts import mask_venues
+
+    assert mask_venues(f"Chiếc xe mang số {plate} đã cũ.") == (
+        "Chiếc xe mang số [BIỂN SỐ] đã cũ."
+    )
+
+
+@pytest.mark.parametrize("plate", ["29A112345", "29MĐ112345"])
+def test_masks_compact_plates_without_a_vehicle_word(plate):
+    from src.sentencing_facts import mask_venues
+
+    assert mask_venues(f"Vật có chữ {plate} đã cũ.") == ("Vật có chữ [BIỂN SỐ] đã cũ.")
+
+
+@pytest.mark.parametrize(
+    "reference",
+    [
+        "12 HS 2019",
+        "12/2019/HS-ST",
+        "45/2019/HS-ST",
+        "số 45/2019/HSST ngày 12/3/2019",
+        "Nghị quyết 02-NQ/TW",
+        "Nghị quyết 41/2017/QH14",
+        "ngày 12-3-2019",
+        "từ 10-12 giờ",
+        "12A1-1",
+    ],
+)
+def test_keeps_case_statute_numbers_and_dates_near_vehicle_words(reference):
+    from src.sentencing_facts import mask_venues
+
+    text = f"Chiếc xe được ghi tại {reference} của hồ sơ."
+    assert mask_venues(text) == text
+
+
+def test_prefixed_plate_with_d_series_keeps_the_rest_of_the_clause():
+    from src.sentencing_facts import mask_venues
+
+    assert mask_venues("Xe biển số 29Đ1-123.45 bị giữ.") == "Xe [BIỂN SỐ] bị giữ."
+
+
+def test_short_hyphenated_code_needs_a_vehicle_word():
+    from src.sentencing_facts import mask_venues
+
+    text = "Căn phòng 12A-101 đã khóa."
+    assert mask_venues(text) == text
+
+
+@pytest.mark.parametrize(
     "city", ["HCM", "TPHCM", "TP HCM", "Sài Gòn", "Hồ Chí Minh", "TP. Hồ Chí Minh"]
 )
 def test_masks_every_ho_chi_minh_city_spelling(city):

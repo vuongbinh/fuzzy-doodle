@@ -87,6 +87,24 @@ def test_masks_alphanumeric_address_values():
         "[ĐỊA DANH], [ĐỊA DANH]; bị cáo chạy xe."
     )
 
+@pytest.mark.parametrize(
+    "plate",
+    [
+        "29A1 -345.67",
+        "29A1 - 345.67",
+        "29A -345.67",
+        "29A1 - 3456",
+        "29A1 -\n345.67",
+        "29A1 – 345.67",
+        "29AB-345.67",
+    ],
+)
+def test_masks_spaced_standalone_plates_but_not_weights(plate):
+    from src.sentencing_facts import mask_venues
+
+    assert mask_venues(f"Xe {plate} đi qua, nặng 12 kg.") == "Xe [BIỂN SỐ] đi qua, nặng 12 kg."
+
+
 def test_masks_standalone_plate_and_common_city_aliases():
     from src.sentencing_facts import mask_venues
 
@@ -96,7 +114,9 @@ def test_masks_standalone_plate_and_common_city_aliases():
     )
 
 
-@pytest.mark.parametrize("opening", ["Tại cáo trạng số", "Tại bản cáo trạng số", "Bản cáo trạng số"])
+@pytest.mark.parametrize(
+    "opening", ["Tại cáo trạng số", "Tại bản cáo trạng số", "Bản cáo trạng số", "Cáo trạng số"]
+)
 def test_indictment_boundary_preserves_facts_intro(opening):
     facts = "Nội dung cáo trạng cho biết bị cáo lấy một điện thoại."
     indictment = f"{opening} 3/CT, Viện kiểm sát truy tố."

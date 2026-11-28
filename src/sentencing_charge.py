@@ -26,11 +26,13 @@ _OTHER_CHARGE = re.compile(
 )
 _SENTENCING_DEFENDANT = r"\bxử\s+ph\s*[ạ¹]t\s*:?\s*bị\s+cáo\s+"
 _PROVISION = (
-    r"(?:điểm\s+[a-zđ]\s+)?(?:khoản\s+(?P<clause>[1-9]\d?)\s+)?"
+    r"(?:(?:các\s+)?điểm\s+[a-zđ](?:\s*,\s*[a-zđ])*\s+)?"
+    r"(?:khoản\s+(?P<clause>[1-9]\d?)\s+)?"
     r"điều\s+(?P<article>[1-9]\d{0,2})\b"
 )
 _OPERATIVE_APPLICATION = re.compile(
-    r"\b(?:áp\s+dụng|căn\s+cứ(?:\s+áp\s+dụng)?)\s*:?\s*" + _PROVISION, re.IGNORECASE
+    r"\b(?:áp\s+dụng|căn\s+cứ(?:\s+vào)?(?:\s+áp\s+dụng)?)\s*:?\s*" + _PROVISION,
+    re.IGNORECASE,
 )
 _STATUTE = re.compile(
     r"\s*(?:,\s*)?(?:theo\s+(?:quy\s+định\s+tại\s+)?|(?:được\s+)?quy\s+định\s+tại\s+)"

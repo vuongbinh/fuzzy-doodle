@@ -85,6 +85,15 @@ def test_abstains_when_another_sentenced_defendant_shares_name_prefix():
         "Áp dụng điểm b khoản 2 Điều 251, điểm s khoản 1 Điều 51 Bộ luật Hình sự.\n"
         'Tuyên bố bị cáo A phạm tội "Mua bán trái phép chất ma túy".\n'
         "Xử phạt bị cáo A 36 tháng tù.",
+        'Tuyên bố bị cáo A phạm tội "Mua bán trái phép chất ma túy".\n'
+        "Căn cứ vào khoản 2 Điều 251 Bộ luật Hình sự.\n"
+        "Xử phạt bị cáo A 36 tháng tù.",
+        'Tuyên bố bị cáo A phạm tội "Mua bán trái phép chất ma túy".\n'
+        "Áp dụng điểm b, c khoản 2 Điều 251 Bộ luật Hình sự.\n"
+        "Xử phạt bị cáo A 36 tháng tù.",
+        'Tuyên bố bị cáo A phạm tội "Mua bán trái phép chất ma túy".\n'
+        "Áp dụng các điểm b khoản 2 Điều 251 Bộ luật Hình sự.\n"
+        "Xử phạt bị cáo A 36 tháng tù.",
     ],
 )
 def test_abstains_when_operative_provision_conflicts_with_reasoning(ruling):

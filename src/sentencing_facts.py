@@ -22,7 +22,7 @@ _PROSECUTION = re.compile(
     r"\b(?:tại\s+phiên\s+t[òo]a(?:\s+hôm\s+nay)?\s*[,;:]?\s*)?"
     r"(?:đại\s+diện\s+(?:viện\s+kiểm\s+sát|VKS(?:ND)?)|kiểm\s+sát\s+viên)\b"
     r"|(?:^[ \t#*_>-]*|(?<=[.!?;])[ \t]+)"
-    r"(?:tại\s+(?:bản\s+)?cáo\s+trạng|bản\s+cáo\s+trạng\s+số)\b",
+    r"(?:tại\s+(?:bản\s+)?cáo\s+trạng|(?:bản\s+)?cáo\s+trạng\s+số)\b",
     re.IGNORECASE | re.MULTILINE,
 )
 _OUTCOME = re.compile(
@@ -74,7 +74,7 @@ _UNRESOLVED_PLATE = re.compile(
 
 
 _STANDALONE_PLATE = re.compile(
-    r"(?<!\w)\d{2}[ -]?[A-Z][0-9]?[ .-]\d{3}(?:\.\d{2}|\d{1,2})(?!\w)",
+    r"(?<!\w)\d{2}[ -]?[A-Z](?:[0-9]|[A-Z])?(?:\s*[-–.]\s*|\s+)\d{3}(?:\.\d{2}|\d{1,2})(?!\w)",
 )
 _CITY_ALIAS = re.compile(
     r"\b(?:(?:thành\s+ph\s*ố|TP\.?)\s*)?Hồ\s+Chí\s+Minh\b|\bTP\.?\s*HCM\b",

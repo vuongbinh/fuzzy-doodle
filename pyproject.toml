@@ -25,6 +25,14 @@ dev = [
     "ruff",
 ]
 
+sentencing = [
+    "duckdb",
+    "lightgbm",
+    "py-vncorenlp",
+    "scikit-learn",
+    "transformers",
+]
+
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]

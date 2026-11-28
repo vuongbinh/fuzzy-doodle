@@ -9,7 +9,7 @@ def test_prepare_keeps_only_approved_rows_and_drops_evidence():
         {"approved": False},
         {
             "doc_name": "one",
-            "defendant_id": "1",
+            "defendant_id": " 1 ",
             "approved": True,
             "province": "A",
             "offense": "Test offense",
@@ -23,6 +23,7 @@ def test_prepare_keeps_only_approved_rows_and_drops_evidence():
     assert list(modeling_rows(documents, annotations)) == [
         {
             "doc_name": "one",
+            "defendant_id": "1",
             "issued_date": "2024-01-05",
             "province": "A",
             "offense": "Test offense",

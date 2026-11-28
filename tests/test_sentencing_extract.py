@@ -1,6 +1,6 @@
 import pytest
 
-from src.sentencing_extract import extract
+from src.sentencing_extract import extract, ruling_section
 
 
 def test_assigns_distinct_compound_terms():
@@ -119,3 +119,14 @@ Tổng hợp với hình phạt 06 tháng tù tại bản án trước. Hình
 phạt chung cho cả hai bản án là 12 tháng tù.
 """
     assert extract(text) == []
+
+
+def test_shared_ruling_section_keeps_first_boundary_and_last_primary_heading():
+    prefix = "Phần nhận định.\n"
+    primary = "QUYẾT ĐỊNH:\nTiêu đề.\nQUYẾT ĐỊNH:\nPhần tuyên án.\n"
+    appendix = "CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM\nQUYẾT ĐỊNH:\nPhụ lục."
+    assert ruling_section(prefix + primary + appendix) == (
+        len(prefix),
+        "\nPhần tuyên án.\n",
+    )
+    assert ruling_section(prefix) is None

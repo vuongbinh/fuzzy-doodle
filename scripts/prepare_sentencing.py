@@ -63,11 +63,16 @@ def modeling_rows(documents, annotations):
         defendant_id = annotation["defendant_id"]
         if not isinstance(defendant_id, str) or not defendant_id.strip():
             raise ValueError(f"Missing defendant ID in {doc_name}")
-        key = (doc_name, defendant_id.strip())
+        defendant_id = defendant_id.strip()
+        key = (doc_name, defendant_id)
         if key in seen:
             raise ValueError(f"Duplicate defendant in {doc_name}")
         seen.add(key)
-        row = {"doc_name": doc_name, "issued_date": dates[doc_name]}
+        row = {
+            "doc_name": doc_name,
+            "defendant_id": defendant_id,
+            "issued_date": dates[doc_name],
+        }
         for field in ("province", "offense", "article", "text"):
             value = annotation[field]
             if not isinstance(value, str) or not value.strip():

@@ -20,8 +20,10 @@ _REASONING = re.compile(
 )
 _PROSECUTION = re.compile(
     r"\b(?:tại\s+phiên\s+t[òo]a(?:\s+hôm\s+nay)?\s*[,;:]?\s*)?"
-    r"(?:đại\s+diện\s+(?:viện\s+kiểm\s+sát|VKS(?:ND)?)|kiểm\s+sát\s+viên)\b",
-    re.IGNORECASE,
+    r"(?:đại\s+diện\s+(?:viện\s+kiểm\s+sát|VKS(?:ND)?)|kiểm\s+sát\s+viên)\b"
+    r"|(?:^[ \t#*_>-]*|(?<=[.!?;])[ \t]+)"
+    r"(?:tại\s+(?:bản\s+)?cáo\s+trạng|bản\s+cáo\s+trạng\s+số)\b",
+    re.IGNORECASE | re.MULTILINE,
 )
 _OUTCOME = re.compile(
     r"\b(?:xử\s+phạt|tuyên\s+(?:phạt|án)|phạt\s+tù|(?:năm|tháng|ngày)\s+t[ùũ]"
@@ -71,6 +73,15 @@ _UNRESOLVED_PLATE = re.compile(
 )
 
 
+_STANDALONE_PLATE = re.compile(
+    r"(?<!\w)\d{2}[ -]?[A-Z][0-9]?[ .-]\d{3}(?:\.\d{2}|\d{1,2})(?!\w)",
+)
+_CITY_ALIAS = re.compile(
+    r"\b(?:(?:thành\s+ph\s*ố|TP\.?)\s*)?Hồ\s+Chí\s+Minh\b|\bTP\.?\s*HCM\b",
+    re.IGNORECASE,
+)
+
+
 def _redact(text: str, values: Iterable[str], replacement: str) -> str:
     names = {unicodedata.normalize("NFC", value).strip() for value in values if value.strip()}
     for name in sorted(names, key=lambda value: (-len(value), value)):
@@ -82,9 +93,11 @@ def _redact(text: str, values: Iterable[str], replacement: str) -> str:
 def mask_venues(text: str, *, localities: Iterable[str] = ()) -> str:
     """Mask common venue cues in a draft for subsequent human review."""
     text = unicodedata.normalize("NFC", text)
+    text = _CITY_ALIAS.sub("[ĐỊA DANH]", text)
     text = _redact(text, localities, "[ĐỊA DANH]")
     text = _PLATE.sub("[BIỂN SỐ]", text)
     text = _UNRESOLVED_PLATE.sub("[BIỂN SỐ]", text)
+    text = _STANDALONE_PLATE.sub("[BIỂN SỐ]", text)
     text = _NAMED_VENUE.sub("[ĐỊA DANH]", text)
     return _ADDRESS.sub("[ĐỊA DANH]", text).strip()
 

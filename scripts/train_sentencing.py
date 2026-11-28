@@ -14,6 +14,10 @@ from statistics import median
 import numpy as np
 
 
+DEFAULT_PHOBERT = "vinai/phobert-base-v2"
+DEFAULT_PHOBERT_REVISION = "86cd7fd4c148980922ac11a2cf5e257f2ba639e1"
+
+
 @dataclass(frozen=True)
 class Case:
     doc_name: str
@@ -25,6 +29,7 @@ class Case:
     text: str
     aggravating_count: int | None = None
     mitigating_count: int | None = None
+    defendant_id: str | None = None
 
 
 def load_cases(path: Path) -> list[Case]:
@@ -38,17 +43,20 @@ def load_cases(path: Path) -> list[Case]:
                 fields = ("doc_name", "province", "offense", "article", "text")
                 if any(not isinstance(row[key], str) or not row[key].strip() for key in fields):
                     raise ValueError("expected nonempty text fields")
-                months = float(row["months"])
-                if not math.isfinite(months) or months <= 0:
+                months = row["months"]
+                if type(months) not in (int, float) or not math.isfinite(months) or months <= 0:
                     raise ValueError("months must be finite and positive")
                 counts = [row.get(key) for key in ("aggravating_count", "mitigating_count")]
                 if any(value is not None and (type(value) is not int or value < 0) for value in counts):
                     raise ValueError("expected nonnegative integer factor counts")
+                defendant_id = row.get("defendant_id")
+                if defendant_id is not None and (not isinstance(defendant_id, str) or not defendant_id.strip()):
+                    raise ValueError("expected a nonempty defendant ID")
                 cases.append(Case(
                     row["doc_name"], date.fromisoformat(row["issued_date"]), row["province"],
-                    row["offense"], row["article"], months, row["text"], *counts,
+                    row["offense"], row["article"], float(months), row["text"], *counts, defendant_id,
                 ))
-            except (KeyError, TypeError, ValueError) as exc:
+            except (KeyError, OverflowError, TypeError, ValueError) as exc:
                 raise ValueError(f"{path.name}:{number}: invalid defendant record") from exc
     return cases
 
@@ -103,7 +111,7 @@ def lightgbm_predictions(train_x, test_x, labels, model_path=None) -> np.ndarray
     model.fit(train_x, labels, categorical_feature=[0, 1])
     if model_path is not None:
         model.booster_.save_model(str(model_path))
-    return model.booster_.predict(test_x)
+    return np.maximum(0.0, model.booster_.predict(test_x))
 
 
 def phobert_embeddings(
@@ -151,7 +159,7 @@ def phobert_embeddings(
     return vectors / counts[:, None]
 
 
-def evaluate(train, test, *, median_only=False, embed=None, output_dir=None, embeddings=None):
+def evaluate(train, test, *, median_only=False, output_dir=None, embeddings=None):
     labels = np.array([row.months for row in train])
     actual = np.array([row.months for row in test])
     predictions = {"median": median_predictions(train, test)}
@@ -167,8 +175,6 @@ def evaluate(train, test, *, median_only=False, embed=None, output_dir=None, emb
             )
         structured_path = output_dir / "structured_lightgbm.txt" if output_dir else None
         predictions["structured_lightgbm"] = lightgbm_predictions(train_x, test_x, labels, structured_path)
-        if embed is not None:
-            embeddings = embed([row.text for row in train + test])
         if embeddings is not None:
             predictions["phobert_lightgbm"] = lightgbm_predictions(
                 np.hstack((train_x, embeddings[:len(train)])),
@@ -187,7 +193,8 @@ def evaluate(train, test, *, median_only=False, embed=None, output_dir=None, emb
     reference = next(reversed(predictions))
     residuals = [
         {
-            "doc_name": row.doc_name, "issued_date": row.issued_date.isoformat(),
+            "doc_name": row.doc_name, "defendant_id": row.defendant_id,
+            "issued_date": row.issued_date.isoformat(),
             "province": row.province, "offense": row.offense, "article": row.article,
             "actual_months": row.months, "predicted_months": float(prediction),
             "residual_months": float(row.months - prediction), "model": reference,
@@ -210,12 +217,14 @@ def main(argv=None):
     segmentation = parser.add_mutually_exclusive_group()
     segmentation.add_argument("--word-segmented", action="store_true")
     segmentation.add_argument("--vncorenlp-dir", type=Path, help="Existing VnCoreNLP model directory")
-    parser.add_argument("--model", default="vinai/phobert-base-v2")
-    parser.add_argument("--revision", help="Hugging Face model commit or tag")
+    parser.add_argument("--model", default=DEFAULT_PHOBERT)
+    parser.add_argument("--revision", help="Hugging Face model commit or tag (default encoder uses a pinned commit)")
     parser.add_argument("--batch-size", default=16, type=int)
     parser.add_argument("--max-chunks", default=8, type=int, help="Evenly spaced chunks per defendant")
     parser.add_argument("--device")
     args = parser.parse_args(argv)
+    if args.revision is None and args.model == DEFAULT_PHOBERT:
+        args.revision = DEFAULT_PHOBERT_REVISION
     hybrid = not (args.median_only or args.structured_only)
     if hybrid and not (args.word_segmented or args.vncorenlp_dir):
         parser.error("PhoBERT requires --word-segmented or --vncorenlp-dir")
@@ -279,8 +288,10 @@ def main(argv=None):
         "train_judgments": len({row.doc_name for row in train}),
         "test_judgments": len({row.doc_name for row in test}),
         "reference_model": residuals[0]["model"],
+        "prediction_floor_months": 0,
         "phobert": {
             "model": args.model, "revision": args.revision, "max_chunks": args.max_chunks,
+            "batch_size": args.batch_size,
             "word_segmentation": "presegmented" if args.word_segmented else "VnCoreNLP",
         } if hybrid else None,
         "metrics": metrics,

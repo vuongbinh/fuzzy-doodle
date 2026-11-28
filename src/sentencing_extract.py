@@ -60,17 +60,27 @@ def ruling_start(markdown: str) -> int | None:
     return heading.start() if heading else None
 
 
-def extract(markdown: str) -> list[PrisonTerm]:
-    """Return only unambiguous defendant-specific terms from the ruling."""
-    markdown = unicodedata.normalize("NFC", markdown)
+def ruling_section(markdown: str) -> tuple[int, str] | None:
+    """Return the first heading offset and primary dispositive text."""
     first_heading = _RULING.search(markdown)
     if not first_heading:
-        return []
+        return None
 
     appendix = _BANNER.search(markdown, first_heading.end())
     document_end = appendix.start() if appendix else len(markdown)
-    headings = list(_RULING.finditer(markdown, 0, document_end))
-    ruling = markdown[headings[-1].end() : document_end]
+    last_heading = first_heading
+    for heading in _RULING.finditer(markdown, first_heading.end(), document_end):
+        last_heading = heading
+    return first_heading.start(), markdown[last_heading.end() : document_end]
+
+
+def extract(markdown: str) -> list[PrisonTerm]:
+    """Return only unambiguous defendant-specific terms from the ruling."""
+    section = ruling_section(unicodedata.normalize("NFC", markdown))
+    if section is None:
+        return []
+
+    _, ruling = section
     actions = list(_ACTION.finditer(ruling))
     candidates: dict[str, list[PrisonTerm | None]] = {}
     for index, action in enumerate(actions):

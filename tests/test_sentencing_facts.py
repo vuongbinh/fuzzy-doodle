@@ -1,3 +1,5 @@
+import pytest
+
 from src.sentencing_facts import prefill_facts
 
 
@@ -84,3 +86,18 @@ def test_masks_alphanumeric_address_values():
     assert mask_venues("xã M1, đường 1a10; bị cáo chạy xe.") == (
         "[ĐỊA DANH], [ĐỊA DANH]; bị cáo chạy xe."
     )
+
+def test_masks_standalone_plate_and_common_city_aliases():
+    from src.sentencing_facts import mask_venues
+
+    source = "Xe 29-C1 123.45 đi đến TP.HCM, rồi qua thành ph ố Hồ Chí Minh. Người đó có 12 kg hàng."
+    assert mask_venues(source) == (
+        "Xe [BIỂN SỐ] đi đến [ĐỊA DANH], rồi qua [ĐỊA DANH]. Người đó có 12 kg hàng."
+    )
+
+
+@pytest.mark.parametrize("opening", ["Tại cáo trạng số", "Tại bản cáo trạng số", "Bản cáo trạng số"])
+def test_indictment_boundary_preserves_facts_intro(opening):
+    facts = "Nội dung cáo trạng cho biết bị cáo lấy một điện thoại."
+    indictment = f"{opening} 3/CT, Viện kiểm sát truy tố."
+    assert prefill_facts(f"NỘI DUNG VỤ ÁN\n{facts}\n{indictment}\nQUYẾT ĐỊNH") == facts

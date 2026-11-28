@@ -4,7 +4,7 @@ import re
 import unicodedata
 from typing import TypedDict
 
-from src.sentencing_extract import _BANNER, _RULING
+from src.sentencing_extract import _ACTION, ruling_section
 
 
 class Charge(TypedDict):
@@ -25,11 +25,17 @@ _OTHER_CHARGE = re.compile(
     r"""\b(?:và|về)\s+tội\b|[,;]\s*[“"‘]|\bvà\s+[“"‘]""", re.IGNORECASE
 )
 _SENTENCING_DEFENDANT = r"\bxử\s+ph\s*[ạ¹]t\s*:?\s*bị\s+cáo\s+"
+_PROVISION = (
+    r"(?:điểm\s+[a-zđ]\s+)?(?:khoản\s+(?P<clause>[1-9]\d?)\s+)?"
+    r"điều\s+(?P<article>[1-9]\d{0,2})\b"
+)
+_OPERATIVE_APPLICATION = re.compile(
+    r"\b(?:áp\s+dụng|căn\s+cứ(?:\s+áp\s+dụng)?)\s*:?\s*" + _PROVISION, re.IGNORECASE
+)
 _STATUTE = re.compile(
     r"\s*(?:,\s*)?(?:theo\s+(?:quy\s+định\s+tại\s+)?|(?:được\s+)?quy\s+định\s+tại\s+)"
-    r"(?:điểm\s+[a-zđ]\s+)?(?:(?:khoản\s+(?P<clause>[1-9]\d?)\s+))?"
-    r"điều\s+(?P<article>[1-9]\d{0,2})\b"
-    r"(?:\s+(?:của\s+)?(?:bộ\s+luật\s+hình\s+sự|BLHS)"
+    + _PROVISION
+    + r"(?:\s+(?:của\s+)?(?:bộ\s+luật\s+hình\s+sự|BLHS)"
     r"(?:\s+(?:năm\s+)?(?P<year>\d{4}))?)?",
     re.IGNORECASE,
 )
@@ -49,13 +55,10 @@ def extract_charge(markdown: str, defendant: str) -> Charge | None:
     if not defendant.strip():
         return None
     markdown = unicodedata.normalize("NFC", markdown)
-    first_heading = _RULING.search(markdown)
-    if not first_heading:
+    section = ruling_section(markdown)
+    if section is None:
         return None
-    appendix = _BANNER.search(markdown, first_heading.end())
-    end = appendix.start() if appendix else len(markdown)
-    heading = list(_RULING.finditer(markdown, 0, end))[-1]
-    ruling = markdown[heading.end() : end]
+    first_heading, ruling = section
     if _PLURAL.search(ruling) or len(_GUILTY.findall(ruling)) != 1:
         return None
 
@@ -79,9 +82,9 @@ def extract_charge(markdown: str, defendant: str) -> Charge | None:
         return None
 
     sections = [ruling[verdict.start() :]]
-    findings = _FINDINGS.search(markdown, 0, first_heading.start())
+    findings = _FINDINGS.search(markdown, 0, first_heading)
     if findings:
-        sections.append(markdown[findings.end() : first_heading.start()])
+        sections.append(markdown[findings.end() : first_heading])
     links: set[tuple[str | None, str, str | None]] = set()
     for section in sections:
         for match in re.finditer(rf"\btội\s*:?\s*{_QUOTED}", section, re.IGNORECASE):
@@ -98,6 +101,20 @@ def extract_charge(markdown: str, defendant: str) -> Charge | None:
     if len(provisions) != 1 or len(years) > 1:
         return None
     ((clause, article),) = provisions
+    action = _ACTION.search(ruling, verdict.end())
+    before_sentence = action.start() if action else len(ruling)
+    application = _OPERATIVE_APPLICATION.search(
+        ruling, verdict.end(), before_sentence
+    ) or _OPERATIVE_APPLICATION.search(ruling, 0, verdict.start())
+    if (
+        application
+        and application["clause"]
+        and (
+            application["article"] != article
+            or (clause is not None and application["clause"] != clause)
+        )
+    ):
+        return None
     year = next(iter(years), "?")
     provision = f"BLHS{year}:{article}"
     if clause:

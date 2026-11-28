@@ -56,7 +56,7 @@ def test_hybrid_uses_same_fold_and_keeps_text_out_of_residuals(monkeypatch):
 
     monkeypatch.setattr(train_sentencing, "lightgbm_predictions", predict)
     metrics, residuals = evaluate(
-        train, test, embed=lambda texts: np.ones((len(texts), 2)),
+        train, test, embeddings=np.ones((3, 2)),
     )
     assert shapes == [((2, 4), (1, 4)), ((2, 6), (1, 6))]
     assert metrics["phobert_lightgbm"]["mae_months"] == 7.0
@@ -84,7 +84,9 @@ def test_cli_validation_refits_before_test_and_embeds_once(tmp_path, monkeypatch
     )
     encoded, fits = [], []
 
-    def encode(texts, *_):
+    def encode(texts, segment, model, revision, *_):
+        assert model == "vinai/phobert-base-v2"
+        assert revision == "86cd7fd4c148980922ac11a2cf5e257f2ba639e1"
         encoded.append(texts)
         return np.arange(len(texts)).reshape(-1, 1)
 
@@ -100,6 +102,7 @@ def test_cli_validation_refits_before_test_and_embeds_once(tmp_path, monkeypatch
     ])
     summary = json.loads((tmp_path / "metrics.json").read_text(encoding="utf-8"))
     assert encoded == [["train", "validation", "test"]]
+    assert summary["phobert"]["revision"] == "86cd7fd4c148980922ac11a2cf5e257f2ba639e1"
     assert fits == [([6], False), ([6], False), ([6, 14], True), ([6, 14], True)]
     assert summary["validation"]["metrics"]["median"]["mae_months"] == 8.0
     assert summary["metrics"]["median"]["mae_months"] == 10.0
@@ -107,3 +110,43 @@ def test_cli_validation_refits_before_test_and_embeds_once(tmp_path, monkeypatch
     assert summary["validation"]["validation_judgments"] == 1
     residuals = [json.loads(line) for line in (tmp_path / "residuals.jsonl").read_text().splitlines()]
     assert [row["doc_name"] for row in residuals] == ["test"]
+
+@pytest.mark.parametrize("months", [True, "12"])
+def test_load_cases_rejects_non_numeric_months(tmp_path, months):
+    import json
+
+    from scripts.train_sentencing import load_cases
+
+    path = tmp_path / "defendant.jsonl"
+    path.write_text(json.dumps({
+        "doc_name": "a", "issued_date": "2024-01-01", "province": "P",
+        "offense": "A", "article": "1", "months": months, "text": "Nội dung",
+    }), encoding="utf-8")
+    with pytest.raises(ValueError, match="invalid defendant record"):
+        load_cases(path)
+
+
+def test_lightgbm_clips_negative_predictions(monkeypatch):
+    import sys
+    from types import SimpleNamespace
+
+    from scripts.train_sentencing import lightgbm_predictions
+
+    booster = SimpleNamespace(predict=lambda _: np.array([-0.5, 2.5]))
+    model = SimpleNamespace(fit=lambda *args, **kwargs: None, booster_=booster)
+    monkeypatch.setitem(sys.modules, "lightgbm", SimpleNamespace(LGBMRegressor=lambda **_: model))
+    np.testing.assert_array_equal(lightgbm_predictions(None, None, [3, 6]), [0.0, 2.5])
+
+
+def test_load_and_residuals_preserve_defendant_id(tmp_path):
+    import json
+
+    from scripts.train_sentencing import load_cases
+
+    path = tmp_path / "defendants.jsonl"
+    fields = {"doc_name": "d", "issued_date": "2025-01-01", "province": "P",
+              "offense": "A", "article": "1", "months": 12, "text": "Nội dung"}
+    path.write_text("\n".join(json.dumps(dict(fields, defendant_id=identity)) for identity in ("1", "2")),
+                    encoding="utf-8")
+    _, residuals = evaluate([case("a", 2024, 10)], load_cases(path), median_only=True)
+    assert [row["defendant_id"] for row in residuals] == ["1", "2"]

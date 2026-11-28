@@ -163,6 +163,14 @@ def test_venue_names_stop_at_a_blank_line(source, expected):
     assert mask_venues(source) == expected
 
 
+@pytest.mark.parametrize("initial", ["H.", "Q."])
+def test_keeps_the_next_line_after_a_person_initial(initial):
+    from src.sentencing_facts import mask_venues
+
+    text = f"Bị cáo gặp anh {initial}\nSau đó đi về."
+    assert mask_venues(text) == text
+
+
 @pytest.mark.parametrize(
     "venue",
     [

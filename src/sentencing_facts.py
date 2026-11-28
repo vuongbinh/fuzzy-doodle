@@ -83,9 +83,12 @@ _VENUE = "|".join(map(_spaced, _VENUE_PHRASES)) + r"|TP\.?|Q\.|H\."
 _UPPER = "A-ZÀÁẢÃẠĂẰẮẲẴẶÂẦẤẨẪẬĐÈÉẺẼẸÊỀẾỂỄỆÌÍỈĨỊÒÓỎÕỌÔỒỐỔỖỘƠỜỚỞỠỢÙÚỦŨỤƯỪỨỬỮỰỲÝỶỸỴ"
 _TITLE = rf"[{_UPPER}][^\W\d_]*\d*"
 # A wrapped line continues a venue name. A blank line starts a new paragraph.
-_NAME_GAP = r"(?:[ \t]+|[ \t]*\n[ \t]*)"
+_LINE_BREAK = r"[ \t]*\n[ \t]*"
+_NAME_GAP = rf"(?:[ \t]+|{_LINE_BREAK})"
+# At the end of a line, "H." or "Q." is usually a person's initial closing a sentence.
+_CUE_GAP = rf"(?:[ \t]+|(?<![HhQq]\.){_LINE_BREAK}|(?<=\.)(?=[{_UPPER}\d]))"
 _NAMED_VENUE = re.compile(
-    rf"\b(?i:{_VENUE})(?:{_NAME_GAP}|(?<=\.)(?=[{_UPPER}\d]))"
+    rf"\b(?i:{_VENUE}){_CUE_GAP}"
     rf"(?:(?i:số){_NAME_GAP})?(?:\[ĐỊA DANH\]|\d+[A-Za-z0-9]*(?:[./-][A-Za-z0-9]+)*"
     rf"|{_TITLE}(?:{_NAME_GAP}{_TITLE})*)"
     r"(?!\w)",

@@ -87,8 +87,10 @@ _LINE_BREAK = r"[ \t]*\n[ \t]*"
 _NAME_GAP = rf"(?:[ \t]+|{_LINE_BREAK})"
 # At the end of a line, "H." or "Q." is usually a person's initial closing a sentence.
 _CUE_GAP = rf"(?:[ \t]+|(?<![HhQq]\.){_LINE_BREAK}|(?<=\.)(?=[{_UPPER}\d]))"
+# "bản" also means a document, so these titles after it are not hamlet names.
+_NOT_A_TITLE = r"(?!(?i:cáo\s+trạng|kết\s+luận)\b)"
 _NAMED_VENUE = re.compile(
-    rf"\b(?i:{_VENUE}){_CUE_GAP}"
+    rf"\b(?i:{_VENUE}){_CUE_GAP}{_NOT_A_TITLE}"
     rf"(?:(?i:số){_NAME_GAP})?(?:\[ĐỊA DANH\]|\d+[A-Za-z0-9]*(?:[./-][A-Za-z0-9]+)*"
     rf"|{_TITLE}(?:{_NAME_GAP}{_TITLE})*)"
     r"(?!\w)",

@@ -163,6 +163,23 @@ def test_venue_names_stop_at_a_blank_line(source, expected):
     assert mask_venues(source) == expected
 
 
+@pytest.mark.parametrize(
+    "document",
+    ["bản\nCáo trạng", "b ản Cáo trạng", "bản Kết luận", "bả n\nKết  luận"],
+)
+def test_keeps_document_titles_after_the_word_ban(document):
+    from src.sentencing_facts import mask_venues
+
+    text = f"Hành vi như {document} đã nêu."
+    assert mask_venues(text) == text
+
+
+def test_masks_a_hamlet_name_after_the_word_ban():
+    from src.sentencing_facts import mask_venues
+
+    assert mask_venues("Đến bản\nNà Phặc rồi về.") == "Đến [ĐỊA DANH] rồi về."
+
+
 @pytest.mark.parametrize("initial", ["H.", "Q."])
 def test_keeps_the_next_line_after_a_person_initial(initial):
     from src.sentencing_facts import mask_venues

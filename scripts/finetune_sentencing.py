@@ -15,6 +15,8 @@ from scripts.train_sentencing import (
     DEFAULT_PHOBERT,
     DEFAULT_PHOBERT_REVISION,
     PREDICTION_FLOOR_MONTHS,
+    TEST_START,
+    VALIDATION_START,
     Case,
     apply_medians,
     chunk_ids,
@@ -31,8 +33,6 @@ from src.sentencing_checks import label_status
 
 
 MODEL_NAME = "phobert_finetuned"
-VALIDATION_START = date(2024, 1, 1)
-TEST_START = date(2025, 1, 1)
 # Fixed before any 2024 score was seen.
 MAX_EPOCHS = 5
 LEARNING_RATE = 2e-5

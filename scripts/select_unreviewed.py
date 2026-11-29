@@ -25,7 +25,8 @@ def _offense_key(offense):
     return key.removeprefix("tội").replace("uý", "úy")
 
 
-def select(drafts, documents, counts: Counter):
+def select(drafts, documents, counts: Counter, preferred=frozenset()):
+    """Of drafts with identical text keep a preferred judgment, else the earliest."""
     wanted = {}
     for draft in drafts:
         if draft["doc_name"] in wanted:
@@ -68,8 +69,9 @@ def select(drafts, documents, counts: Counter):
         row = dict(model_row(canonical, issued_date), reviewed=False)
         kept.append((issued_date, doc_name, content, year == "?", row))
 
-    rows, seen_content = [], set()
-    for _, _, content, year_filled, row in sorted(kept, key=lambda item: item[:2]):
+    chosen, seen_content = [], set()
+    for item in sorted(kept, key=lambda item: (item[1] not in preferred, item[:2])):
+        content, year_filled = item[2], item[3]
         if content in seen_content:
             counts["duplicate_text"] += 1
             continue
@@ -77,8 +79,8 @@ def select(drafts, documents, counts: Counter):
         counts["selected"] += 1
         if year_filled:
             counts["code_year_filled"] += 1
-        rows.append(row)
-    return rows
+        chosen.append(item)
+    return [item[4] for item in sorted(chosen, key=lambda item: item[:2])]
 
 
 def main(argv=None):

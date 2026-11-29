@@ -84,3 +84,11 @@ def test_cli_writes_rows_and_counts(tmp_path):
         "selected": 1,
         "code_year_filled": 1,
     }
+
+
+def test_a_preferred_duplicate_wins_over_an_earlier_one():
+    drafts = [draft("a"), draft("b")]
+    docs = [source("a", "2020-01-01", "same"), source("b", "2025-01-01", "same")]
+    assert [r["doc_name"] for r in select(drafts, docs, Counter())] == ["a"]
+    rows = select(drafts, docs, Counter(), preferred={"b"})
+    assert [r["doc_name"] for r in rows] == ["b"]

@@ -27,6 +27,9 @@ DEFAULT_PHOBERT = "vinai/phobert-base-v2"
 DEFAULT_PHOBERT_REVISION = "86cd7fd4c148980922ac11a2cf5e257f2ba639e1"
 PREDICTION_FLOOR_MONTHS = 0
 CHUNK_TOKENS = 256
+# Settings are chosen on the validation year; later cases only test.
+VALIDATION_START = date(2024, 1, 1)
+TEST_START = date(2025, 1, 1)
 
 
 @dataclass(frozen=True)

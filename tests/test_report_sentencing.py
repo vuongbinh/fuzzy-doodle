@@ -3,9 +3,10 @@ import pytest
 from scripts.report_sentencing import build_report
 
 
-def row(case, province, article, residual):
+def row(case, province, article, residual, year=2024):
     return dict(
         doc_name=case,
+        issued_date=f"{year}-06-01",
         province=province,
         offense="Theft",
         article=article,
@@ -86,3 +87,51 @@ def test_adjusted_gap_interval_is_null_when_common_stratum_often_disappears():
     assert result["peer_adjusted_gap_months"] == 3
     assert 0 < result["peer_adjusted_gap_usable_draws"] < 800
     assert result["peer_adjusted_gap_ci95"] is None
+
+
+def test_peers_come_from_the_same_year():
+    rows = [
+        row("a", "North", "173.1", 5, year=2023),
+        row("b", "South", "173.1", 1, year=2023),
+        row("c", "South", "173.1", -10, year=2024),
+    ]
+    report = build_report(rows, draws=100, min_cases=1, min_peer_cases=1)
+    north = report["provinces"][0]
+    assert north["peer_adjusted_gap_months"] == pytest.approx(4)
+    assert report["method"]["stratum_fields"] == ["offense", "article", "year"]
+
+
+def test_corrected_interval_is_wider_and_needs_enough_draws():
+    rows = [
+        row(f"{province}{index}", province, "173.1", value)
+        for province, base in (("North", 0), ("South", 5))
+        for index, value in enumerate((base, base + 1, base + 4, base + 9))
+    ]
+    wide = build_report(rows, draws=2000, min_peer_cases=1)
+    assert wide["method"]["corrected_comparisons"] == 2
+    north = wide["provinces"][0]
+    plain = north["peer_adjusted_gap_ci95"]
+    corrected = north["peer_adjusted_gap_ci95_bonferroni"]
+    assert corrected[0] <= plain[0] and corrected[1] >= plain[1]
+    assert corrected != plain
+    few = build_report(rows, draws=500, min_peer_cases=1)["provinces"][0]
+    assert few["peer_adjusted_gap_ci95"]
+    assert few["peer_adjusted_gap_ci95_bonferroni"] is None
+
+
+@pytest.mark.parametrize(
+    "flags, labels", [((True, True), "reviewed"), ((True, False), "unreviewed")]
+)
+def test_report_states_label_status(flags, labels):
+    rows = [
+        dict(row(name, "North", "173.1", 1), reviewed=flag)
+        for name, flag in zip("ab", flags)
+    ]
+    assert build_report(rows, draws=100)["labels"] == labels
+
+
+def test_rejects_missing_issue_date():
+    bad = row("a", "North", "173.1", 1)
+    del bad["issued_date"]
+    with pytest.raises(ValueError, match="issued_date"):
+        build_report([bad])

@@ -4,11 +4,12 @@ import argparse
 import json
 import math
 from collections import defaultdict
+from datetime import date
 from pathlib import Path
 
 import numpy as np
 
-from src.sentencing_checks import is_finite_number, is_text
+from src.sentencing_checks import is_finite_number, is_text, label_status
 
 
 def _required_text(row, field):
@@ -23,6 +24,14 @@ def _months(row, field):
     if not is_finite_number(value) or value < 0:
         raise ValueError(f"{field} must be a finite, nonnegative number")
     return value
+
+
+def _issue_year(row):
+    value = _required_text(row, "issued_date")
+    try:
+        return date.fromisoformat(value).year
+    except ValueError as error:
+        raise ValueError("issued_date must be an ISO date") from error
 
 
 def _bootstrap(case_rows, draws, random):
@@ -101,8 +110,8 @@ def _peer_bootstrap(strata, eligible, provinces, draws, random):
     return estimates
 
 
-def build_report(rows, *, draws=1000, seed=42, min_cases=30, min_peer_cases=10):
-    """Compare residuals in matched offense and article strata."""
+def build_report(rows, *, draws=20000, seed=42, min_cases=30, min_peer_cases=10):
+    """Compare residuals in matched offense, article and issue-year strata."""
     if min(draws, min_cases, min_peer_cases) < 1 or seed < 0:
         raise ValueError(
             "draws and support thresholds must be positive and seed nonnegative"
@@ -111,18 +120,24 @@ def build_report(rows, *, draws=1000, seed=42, min_cases=30, min_peer_cases=10):
     provinces = defaultdict(lambda: defaultdict(list))
     strata = defaultdict(dict)
     case_province = {}
+    reviewed = []
     for number, row in enumerate(rows, 1):
         try:
             if not isinstance(row, dict):
                 raise ValueError("expected a JSON object")
             case = _required_text(row, "doc_name")
             province = _required_text(row, "province")
-            stratum = (_required_text(row, "offense"), _required_text(row, "article"))
+            stratum = (
+                _required_text(row, "offense"),
+                _required_text(row, "article"),
+                _issue_year(row),
+            )
             residual = _months(row, "actual_months") - _months(row, "predicted_months")
             if case_province.setdefault(case, province) != province:
                 raise ValueError("case assigned to multiple provinces")
         except ValueError as error:
             raise ValueError(f"row {number}: {error}") from error
+        reviewed.append(row.get("reviewed"))
         provinces[province][case].append(residual)
         strata[stratum].setdefault(province, []).append((case, residual))
 
@@ -158,6 +173,7 @@ def build_report(rows, *, draws=1000, seed=42, min_cases=30, min_peer_cases=10):
     adjusted = _peer_bootstrap(strata, eligible, provinces, draws, random)
     min_usable_draws = max(2, math.ceil(0.8 * draws))
     results = []
+    corrected = []
     for province, cases in sorted(provinces.items()):
         residuals = [value for values in cases.values() for value in values]
         signed_ci, absolute_ci = _bootstrap(cases, draws, random)
@@ -168,6 +184,7 @@ def build_report(rows, *, draws=1000, seed=42, min_cases=30, min_peer_cases=10):
         adjusted_ci = None
         if n_cases_comparable >= 2 and len(estimates) >= min_usable_draws:
             adjusted_ci = np.quantile(estimates, [0.025, 0.975]).tolist()
+            corrected.append((len(results), estimates))
         results.append(
             {
                 "province": province,
@@ -185,11 +202,21 @@ def build_report(rows, *, draws=1000, seed=42, min_cases=30, min_peer_cases=10):
                 if n_comparable
                 else None,
                 "peer_adjusted_gap_ci95": adjusted_ci,
+                "peer_adjusted_gap_ci95_bonferroni": None,
                 "peer_adjusted_gap_usable_draws": len(estimates),
                 "low_comparison_support": n_cases_comparable < min_cases,
             }
         )
+    comparisons = len(corrected)
+    for index, estimates in corrected:
+        tail = 0.025 / comparisons
+        # Fewer than ten draws beyond a bound would leave it mostly to chance.
+        if len(estimates) * tail >= 10:
+            results[index]["peer_adjusted_gap_ci95_bonferroni"] = np.quantile(
+                estimates, [tail, 1 - tail]
+            ).tolist()
     return {
+        "labels": label_status(reviewed),
         "method": {
             "residual": "actual_months minus predicted_months",
             "interval": "95% percentile bootstrap within province, resampling cases",
@@ -200,11 +227,18 @@ def build_report(rows, *, draws=1000, seed=42, min_cases=30, min_peer_cases=10):
                 "a sampled local stratum are omitted. At least two local comparable cases "
                 "and 80% usable draws (at least two draws) are required."
             ),
+            "corrected_interval": (
+                "Bonferroni correction of the adjusted interval: quantiles 0.025/m and "
+                "1 - 0.025/m of the same draws, where m is the number of provinces with "
+                "an adjusted interval. Omitted when fewer than 10 usable draws would lie "
+                "beyond a bound."
+            ),
+            "corrected_comparisons": comparisons,
             "draws": draws,
             "seed": seed,
             "low_support_threshold_cases": min_cases,
             "minimum_peer_cases_per_stratum": min_peer_cases,
-            "stratum_fields": ["offense", "article"],
+            "stratum_fields": ["offense", "article", "year"],
             "adjusted_gap": (
                 "Mean difference from the residual in other provinces within each supported "
                 "stratum, weighted by this province's comparable defendant rows"
@@ -220,7 +254,7 @@ def main():
         "residuals", type=Path, help="Held-out defendant residuals in JSONL"
     )
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--draws", type=int, default=1000)
+    parser.add_argument("--draws", type=int, default=20000)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--min-cases", type=int, default=30)
     parser.add_argument("--min-peer-cases", type=int, default=10)

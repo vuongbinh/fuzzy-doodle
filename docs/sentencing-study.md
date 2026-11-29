@@ -19,7 +19,7 @@ Chia theo thời gian, giữ tất cả bị cáo trong một bản án ở cùn
 
 ## So sánh tỉnh
 
-Tính số tháng thực tế trừ dự đoán ngoài mẫu. Báo độ lệch có dấu, sai số tuyệt đối, số bị cáo và số bản án. So sánh trong nhóm tội danh và điều khoản có đủ mẫu ở các tỉnh, báo mức bao phủ của các nhóm chung và dùng khoảng bất định lấy mẫu theo bản án. Báo cáo tỉnh đưa ra khoảng 95% riêng cho từng tỉnh và không hiệu chỉnh cho việc so sánh nhiều lần, nên khi xem nhiều tỉnh cùng lúc, một số khoảng có thể không chứa 0 chỉ do ngẫu nhiên. Các chênh lệch mô tả tập án công bố có dữ liệu trích xuất được và các yếu tố quan sát được. Khả năng công bố, trích xuất và dữ liệu còn thiếu có thể khác giữa các địa phương.
+Tính số tháng thực tế trừ dự đoán ngoài mẫu. Báo độ lệch có dấu, sai số tuyệt đối, số bị cáo và số bản án. So sánh trong nhóm cùng tội danh, điều khoản và năm tuyên án có đủ mẫu ở các tỉnh, để thay đổi theo thời gian không hiện ra như chênh lệch giữa các tỉnh, báo mức bao phủ của các nhóm chung và dùng khoảng bất định lấy mẫu theo bản án. Báo cáo tỉnh đưa ra hai khoảng cho từng tỉnh: khoảng 95% riêng lẻ và khoảng hiệu chỉnh Bonferroni theo số tỉnh có khoảng. Khi xem nhiều tỉnh cùng lúc, một số khoảng riêng lẻ có thể không chứa 0 chỉ do ngẫu nhiên, nên chỉ đọc chênh lệch bằng khoảng đã hiệu chỉnh. Khoảng hiệu chỉnh để trống khi số lần lấy mẫu không đủ. Các chênh lệch mô tả tập án công bố có dữ liệu trích xuất được và các yếu tố quan sát được. Khả năng công bố, trích xuất và dữ liệu còn thiếu có thể khác giữa các địa phương.
 
 ## Cách tái lập kiểm kê
 

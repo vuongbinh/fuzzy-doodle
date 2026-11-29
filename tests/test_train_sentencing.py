@@ -1,9 +1,16 @@
 from datetime import date
+import json
 
 import numpy as np
 import pytest
 
-from scripts.train_sentencing import Case, evaluate, structured_features, temporal_split
+from scripts.train_sentencing import (
+    Case,
+    evaluate,
+    judgment_interval,
+    structured_features,
+    temporal_split,
+)
 
 
 def case(doc, year, months, offense="A", article="1"):
@@ -202,3 +209,169 @@ def test_load_and_residuals_preserve_defendant_id(tmp_path):
     )
     _, residuals = evaluate([case("a", 2024, 10)], load_cases(path), median_only=True)
     assert [row["defendant_id"] for row in residuals] == ["1", "2"]
+
+
+def write_rows(path, rows):
+    """Write curated rows from (doc, year, months, reviewed) tuples."""
+    path.write_text(
+        "\n".join(
+            json.dumps(
+                {
+                    "doc_name": doc,
+                    "issued_date": f"{year}-01-01",
+                    "province": f"P-{doc}",
+                    "offense": "A",
+                    "article": "1",
+                    "months": months,
+                    "text": doc,
+                    "reviewed": reviewed,
+                }
+            )
+            for doc, year, months, reviewed in rows
+        ),
+        encoding="utf-8",
+    )
+
+
+def test_rolling_years_train_only_on_earlier_judgments(tmp_path, monkeypatch):
+    from scripts import train_sentencing
+
+    path = tmp_path / "defendants.jsonl"
+    write_rows(
+        path,
+        [
+            ("c", 2019, 20, True),
+            ("a", 2018, 6, True),
+            ("b", 2019, 14, True),
+            ("d", 2021, 30, False),
+        ],
+    )
+    encoded, fits = [], []
+
+    def encode(texts, *_):
+        encoded.append(texts)
+        return np.arange(len(texts)).reshape(-1, 1)
+
+    def predict(train_x, test_x, labels, model_path):
+        assert model_path is None
+        # The text column holds the row's position, so rows must stay aligned.
+        if train_x.shape[1] == 5:
+            assert train_x[:, -1].tolist() == list(range(len(labels)))
+            assert test_x[0, -1] == len(labels)
+        fits.append(labels.tolist())
+        return np.full(len(test_x), np.mean(labels))
+
+    monkeypatch.setattr(train_sentencing, "phobert_embeddings", encode)
+    monkeypatch.setattr(train_sentencing, "lightgbm_predictions", predict)
+    train_sentencing.main(
+        [
+            str(path),
+            "--output-dir",
+            str(tmp_path),
+            "--first-test-year",
+            "2019",
+            "--word-segmented",
+        ]
+    )
+    summary = json.loads((tmp_path / "metrics.json").read_text(encoding="utf-8"))
+    residuals = [
+        json.loads(line)
+        for line in (tmp_path / "residuals.jsonl").read_text().splitlines()
+    ]
+    assert encoded == [["a", "c", "b", "d"]]
+    assert fits[::2] == [[6], [6, 20, 14]]
+    assert [item["year"] for item in summary["years"]] == [2019, 2021]
+    assert summary["years"][1]["train_defendants"] == 3
+    assert [row["doc_name"] for row in residuals] == ["c", "b", "d"]
+    assert [row["reviewed"] for row in residuals] == [True, True, False]
+    assert set(residuals[0]["predictions"]) == {
+        "median",
+        "structured_lightgbm",
+        "phobert_lightgbm",
+    }
+    assert summary["labels"] == "unreviewed"
+    assert summary["first_test_year"] == 2019
+    assert summary["metrics"]["median"]["mae_months"] == pytest.approx(
+        (14 + 8 + 16) / 3
+    )
+    assert summary["by_offense"]["A"]["test_defendants"] == 3
+    assert set(summary["mae_differences"]) == {
+        "structured_lightgbm_minus_median",
+        "phobert_lightgbm_minus_median",
+        "phobert_lightgbm_minus_structured_lightgbm",
+    }
+    # Errors: median 14, 8, 16; structured 14, 8, 50 / 3.
+    difference = summary["mae_differences"]["structured_lightgbm_minus_median"]
+    assert difference["mae_difference_months"] == pytest.approx((50 / 3 - 16) / 3)
+    assert len(difference["ci95"]) == 2
+    saved = np.load(tmp_path / "embeddings.npz")
+    assert saved["doc_names"].tolist() == ["a", "c", "b", "d"]
+    assert saved["provinces"].tolist() == ["P-a", "P-c", "P-b", "P-d"]
+    assert saved["issued_dates"][0] == "2018-01-01"
+    assert saved["vectors"].shape == (4, 1)
+    assert not list(tmp_path.glob("*.txt"))
+
+
+@pytest.mark.parametrize(
+    "flags, message",
+    [
+        (["--first-test-year", "2019"], "before 2019"),
+        (["--first-test-year", "2030"], "2030"),
+        (
+            ["--first-test-year", "2019", "--validation-start", "2018-01-01"],
+            "--validation-start",
+        ),
+        ([], "--first-test-year"),
+    ],
+)
+def test_unusable_test_periods_fail_with_a_message(tmp_path, capsys, flags, message):
+    from scripts import train_sentencing
+
+    path = tmp_path / "defendants.jsonl"
+    write_rows(path, [("a", 2019, 6, True), ("b", 2020, 8, True)])
+    with pytest.raises(SystemExit):
+        train_sentencing.main(
+            [str(path), "--output-dir", str(tmp_path), "--median-only", *flags]
+        )
+    assert message in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "flags, labels",
+    [([True, True, True], "reviewed"), ([True, False, True], "unreviewed")],
+)
+def test_labels_are_reviewed_only_when_every_row_is(tmp_path, flags, labels):
+    from scripts import train_sentencing
+
+    path = tmp_path / "defendants.jsonl"
+    write_rows(path, list(zip("abc", (2018, 2019, 2020), (6, 8, 10), flags)))
+    train_sentencing.main(
+        [
+            str(path),
+            "--output-dir",
+            str(tmp_path),
+            "--median-only",
+            "--test-start",
+            "2020-01-01",
+        ]
+    )
+    summary = json.loads((tmp_path / "metrics.json").read_text(encoding="utf-8"))
+    assert summary["labels"] == labels
+    assert summary["mae_differences"] == {}
+
+
+def test_judgment_interval_resamples_whole_judgments():
+    mean, interval = judgment_interval(
+        ["a", "a", "b"], np.array([1.0, 1.0, 4.0]), draws=500
+    )
+    assert mean == 2.0 and interval == [1.0, 4.0]
+    assert judgment_interval(["a", "a"], np.array([1.0, 3.0])) == (2.0, None)
+
+
+def test_load_cases_rejects_non_boolean_reviewed(tmp_path):
+    from scripts.train_sentencing import load_cases
+
+    path = tmp_path / "defendants.jsonl"
+    write_rows(path, [("a", 2019, 6, "yes")])
+    with pytest.raises(ValueError, match="invalid defendant record"):
+        load_cases(path)

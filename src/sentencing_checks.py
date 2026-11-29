@@ -12,5 +12,10 @@ def is_finite_number(value: object) -> bool:
     return type(value) in (int, float) and math.isfinite(value)
 
 
+def label_status(flags) -> str:
+    """Call labels reviewed only when every row was reviewed."""
+    return "reviewed" if all(flag is True for flag in flags) else "unreviewed"
+
+
 def is_count(value: object) -> bool:
     return type(value) is int and value >= 0

@@ -1,4 +1,4 @@
-"""Compare prison-term regressors on a held-out period of defendant records."""
+"""Compare prison-term regressors on held-out periods of defendant records."""
 
 from __future__ import annotations
 
@@ -6,13 +6,19 @@ import argparse
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date
+from itertools import combinations
 import json
 from pathlib import Path
 from statistics import median
 
 import numpy as np
 
-from src.sentencing_checks import is_count, is_finite_number, is_text
+from src.sentencing_checks import (
+    is_count,
+    is_finite_number,
+    is_text,
+    label_status,
+)
 
 
 DEFAULT_PHOBERT = "vinai/phobert-base-v2"
@@ -32,6 +38,7 @@ class Case:
     aggravating_count: int | None = None
     mitigating_count: int | None = None
     defendant_id: str | None = None
+    reviewed: bool = False
 
 
 def load_cases(path: Path) -> list[Case]:
@@ -56,6 +63,9 @@ def load_cases(path: Path) -> list[Case]:
                 defendant_id = row.get("defendant_id")
                 if defendant_id is not None and not is_text(defendant_id):
                     raise ValueError("expected a nonempty defendant ID")
+                reviewed = row.get("reviewed", False)
+                if type(reviewed) is not bool:
+                    raise ValueError("expected a boolean reviewed flag")
                 cases.append(
                     Case(
                         row["doc_name"],
@@ -67,6 +77,7 @@ def load_cases(path: Path) -> list[Case]:
                         row["text"],
                         *counts,
                         defendant_id,
+                        reviewed,
                     )
                 )
             except (KeyError, OverflowError, TypeError, ValueError) as exc:
@@ -90,6 +101,25 @@ def temporal_split(
     if not train or not test:
         raise ValueError("test cutoff must leave at least one judgment in each split")
     return train, test
+
+
+def yearly_folds(
+    cases: list[Case], first_year: int
+) -> list[tuple[list[Case], list[Case]]]:
+    """Pair each tested year with all earlier cases. `cases` must be date ordered."""
+    years = sorted(
+        {row.issued_date.year for row in cases if row.issued_date.year >= first_year}
+    )
+    if not years:
+        raise ValueError(f"No judgments from {first_year} onward")
+    if cases[0].issued_date.year >= years[0]:
+        raise ValueError(f"No judgments before {years[0]} to train on")
+    return [
+        temporal_split(
+            [row for row in cases if row.issued_date.year <= year], date(year, 1, 1)
+        )
+        for year in years
+    ]
 
 
 def median_predictions(train: list[Case], test: list[Case]) -> np.ndarray:
@@ -219,7 +249,6 @@ def phobert_embeddings(
 
 def evaluate(train, test, *, median_only=False, output_dir=None, embeddings=None):
     labels = np.array([row.months for row in train])
-    actual = np.array([row.months for row in test])
     predictions = {"median": median_predictions(train, test)}
     if not median_only:
         train_x, test_x, vocab = structured_features(train, test)
@@ -249,14 +278,6 @@ def evaluate(train, test, *, median_only=False, output_dir=None, embeddings=None
                 output_dir / "phobert_lightgbm.txt" if output_dir else None,
             )
 
-    metrics = {}
-    for name, predicted in predictions.items():
-        errors = actual - predicted
-        metrics[name] = {
-            "mae_months": float(np.abs(errors).mean()),
-            "rmse_months": float(np.sqrt(np.square(errors).mean())),
-        }
-
     reference = next(reversed(predictions))
     residuals = [
         {
@@ -267,20 +288,148 @@ def evaluate(train, test, *, median_only=False, output_dir=None, embeddings=None
             "offense": row.offense,
             "article": row.article,
             "actual_months": row.months,
-            "predicted_months": float(prediction),
-            "residual_months": float(row.months - prediction),
+            "predicted_months": float(predictions[reference][index]),
+            "residual_months": float(row.months - predictions[reference][index]),
             "model": reference,
+            "predictions": {
+                name: float(values[index]) for name, values in predictions.items()
+            },
+            "reviewed": row.reviewed,
         }
-        for row, prediction in zip(test, predictions[reference], strict=True)
+        for index, row in enumerate(test)
     ]
-    return metrics, residuals
+    return error_metrics(residuals), residuals
+
+
+def _absolute_errors(residuals, model) -> np.ndarray:
+    return np.array(
+        [abs(row["actual_months"] - row["predictions"][model]) for row in residuals]
+    )
+
+
+def error_metrics(residuals) -> dict:
+    metrics = {}
+    for name in residuals[0]["predictions"]:
+        errors = _absolute_errors(residuals, name)
+        metrics[name] = {
+            "mae_months": float(errors.mean()),
+            "rmse_months": float(np.sqrt(np.square(errors).mean())),
+        }
+    return metrics
+
+
+def judgment_interval(
+    doc_names, values: np.ndarray, *, draws: int = 1000, seed: int = 42
+) -> tuple[float, list[float] | None]:
+    """Mean of `values` with a 95% interval from resampling whole judgments."""
+    _, judgment = np.unique(np.asarray(doc_names), return_inverse=True)
+    sums = np.bincount(judgment, weights=values)
+    counts = np.bincount(judgment)
+    mean = float(np.mean(values))
+    if len(counts) < 2:
+        return mean, None
+    random = np.random.default_rng(seed)
+    estimates = np.empty(draws)
+    for draw in range(draws):
+        chosen = random.integers(len(counts), size=len(counts))
+        estimates[draw] = sums[chosen].sum() / counts[chosen].sum()
+    return mean, np.quantile(estimates, [0.025, 0.975]).tolist()
+
+
+def mae_differences(residuals) -> dict:
+    """Compare each later model's absolute errors with each earlier model's."""
+    doc_names = [row["doc_name"] for row in residuals]
+    differences = {}
+    for earlier, later in combinations(residuals[0]["predictions"], 2):
+        mean, interval = judgment_interval(
+            doc_names,
+            _absolute_errors(residuals, later) - _absolute_errors(residuals, earlier),
+        )
+        differences[f"{later}_minus_{earlier}"] = {
+            "mae_difference_months": mean,
+            "ci95": interval,
+        }
+    return differences
+
+
+def _split_counts(train, held_out, name="test") -> dict:
+    return {
+        "train_defendants": len(train),
+        f"{name}_defendants": len(held_out),
+        "train_judgments": len({row.doc_name for row in train}),
+        f"{name}_judgments": len({row.doc_name for row in held_out}),
+    }
+
+
+def evaluate_cutoff(train, test, test_start, validation_split, options):
+    """Test one later period, first scoring a validation period when one was split."""
+    summary = {"test_start": test_start.isoformat(), **_split_counts(train, test)}
+    if validation_split is not None:
+        start, earlier, validation = validation_split
+        embeddings = options["embeddings"]
+        metrics, _ = evaluate(
+            earlier,
+            validation,
+            median_only=options["median_only"],
+            embeddings=None if embeddings is None else embeddings[: len(train)],
+        )
+        summary["validation"] = {
+            "start": start.isoformat(),
+            **_split_counts(earlier, validation, "validation"),
+            "metrics": metrics,
+        }
+    summary["metrics"], residuals = evaluate(train, test, **options)
+    return summary, residuals
+
+
+def evaluate_years(folds, first_year, *, median_only, embeddings):
+    """Test every year with models fitted on earlier years only."""
+    years, residuals = [], []
+    for train, test in folds:
+        # Cases are date ordered, so a fold's vectors are the leading rows.
+        end = len(train) + len(test)
+        metrics, rows = evaluate(
+            train,
+            test,
+            median_only=median_only,
+            embeddings=None if embeddings is None else embeddings[:end],
+        )
+        years.append(
+            {
+                "year": test[0].issued_date.year,
+                **_split_counts(train, test),
+                "metrics": metrics,
+            }
+        )
+        residuals.extend(rows)
+    by_offense = defaultdict(list)
+    for row in residuals:
+        by_offense[row["offense"]].append(row)
+    summary = {
+        "first_test_year": first_year,
+        "years": years,
+        "metrics": error_metrics(residuals),
+        "by_offense": {
+            offense: {"test_defendants": len(rows), "metrics": error_metrics(rows)}
+            for offense, rows in sorted(by_offense.items())
+        },
+    }
+    return summary, residuals
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("input", type=Path, help="Curated defendant JSONL")
     parser.add_argument("--output-dir", required=True, type=Path)
-    parser.add_argument("--test-start", required=True, type=date.fromisoformat)
+    period = parser.add_mutually_exclusive_group(required=True)
+    period.add_argument(
+        "--test-start", type=date.fromisoformat, help="Test everything from this date"
+    )
+    period.add_argument(
+        "--first-test-year",
+        type=int,
+        help="Test each year from this one, training on earlier years",
+    )
     parser.add_argument(
         "--validation-start",
         type=date.fromisoformat,
@@ -313,15 +462,26 @@ def main(argv=None):
     if args.batch_size < 1 or args.max_chunks < 1:
         parser.error("--batch-size and --max-chunks must be positive")
 
-    if args.validation_start is not None and args.validation_start >= args.test_start:
-        parser.error("--validation-start must precede --test-start")
+    if args.validation_start is not None:
+        if args.test_start is None:
+            parser.error("--validation-start requires --test-start")
+        if args.validation_start >= args.test_start:
+            parser.error("--validation-start must precede --test-start")
 
     args.output_dir = args.output_dir.resolve()
+    validation_split = None
     try:
-        train, test = temporal_split(load_cases(args.input), args.test_start)
-        if args.validation_start is not None:
-            earlier, validation = temporal_split(train, args.validation_start)
-            train = earlier + validation
+        cases = load_cases(args.input)
+        if args.test_start is None:
+            cases = sorted(cases, key=lambda row: row.issued_date)
+            folds = yearly_folds(cases, args.first_test_year)
+        else:
+            train, test = temporal_split(cases, args.test_start)
+            if args.validation_start is not None:
+                earlier, validation = temporal_split(train, args.validation_start)
+                validation_split = (args.validation_start, earlier, validation)
+                train = earlier + validation
+            cases = train + test
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
 
@@ -354,38 +514,37 @@ def main(argv=None):
             args.device,
         )
 
-    embeddings = embed([row.text for row in train + test]) if hybrid else None
-    validation_summary = None
-    if args.validation_start is not None:
-        validation_metrics, _ = evaluate(
-            earlier,
-            validation,
-            median_only=args.median_only,
-            embeddings=embeddings[: len(train)] if hybrid else None,
-        )
-        validation_summary = {
-            "start": args.validation_start.isoformat(),
-            "train_defendants": len(earlier),
-            "validation_defendants": len(validation),
-            "train_judgments": len({row.doc_name for row in earlier}),
-            "validation_judgments": len({row.doc_name for row in validation}),
-            "metrics": validation_metrics,
-        }
-
+    embeddings = embed([row.text for row in cases]) if hybrid else None
     args.output_dir.mkdir(parents=True, exist_ok=True)
-    metrics, residuals = evaluate(
-        train,
-        test,
-        median_only=args.median_only,
-        embeddings=embeddings,
-        output_dir=args.output_dir,
-    )
+    if hybrid:
+        np.savez(
+            args.output_dir / "embeddings.npz",
+            vectors=embeddings,
+            doc_names=np.array([row.doc_name for row in cases]),
+            provinces=np.array([row.province for row in cases]),
+            issued_dates=np.array([row.issued_date.isoformat() for row in cases]),
+        )
+    if args.test_start is None:
+        period_summary, residuals = evaluate_years(
+            folds,
+            args.first_test_year,
+            median_only=args.median_only,
+            embeddings=embeddings,
+        )
+    else:
+        period_summary, residuals = evaluate_cutoff(
+            train,
+            test,
+            args.test_start,
+            validation_split,
+            {
+                "median_only": args.median_only,
+                "embeddings": embeddings,
+                "output_dir": args.output_dir,
+            },
+        )
     summary = {
-        "test_start": args.test_start.isoformat(),
-        "train_defendants": len(train),
-        "test_defendants": len(test),
-        "train_judgments": len({row.doc_name for row in train}),
-        "test_judgments": len({row.doc_name for row in test}),
+        "labels": label_status(row.reviewed for row in cases),
         "reference_model": residuals[0]["model"],
         "prediction_floor_months": PREDICTION_FLOOR_MONTHS,
         "phobert": {
@@ -397,12 +556,11 @@ def main(argv=None):
         }
         if hybrid
         else None,
-        "metrics": metrics,
+        **period_summary,
+        "mae_differences": mae_differences(residuals),
     }
-    if validation_summary is not None:
-        summary["validation"] = validation_summary
     (args.output_dir / "metrics.json").write_text(
-        json.dumps(summary, indent=2) + "\n", encoding="utf-8"
+        json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
     )
     with (args.output_dir / "residuals.jsonl").open("w", encoding="utf-8") as stream:
         for row in residuals:

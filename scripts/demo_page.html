@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dự đoán thời hạn tù: bản trình diễn nghiên cứu</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    --paper: #f6f5f1; --card: #ffffff; --ink: #1c1f24; --muted: #5b616b;
+    --line: #dcd9d1; --accent: #1f4e79; --warn-bg: #fff4d6; --warn-line: #b7791f;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--paper); color: var(--ink);
+    font: 16px/1.5 system-ui, "Segoe UI", Roboto, sans-serif;
+  }
+  main { max-width: 1120px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 1.5rem; margin: 0 0 4px; line-height: 1.25; }
+  h2 { font-size: 1rem; margin: 0 0 8px; }
+  .en { color: var(--muted); font-size: 0.875em; font-weight: 400; }
+  .notice {
+    border-left: 4px solid var(--accent); background: var(--card);
+    padding: 10px 14px; margin: 16px 0 20px;
+  }
+  .notice p { margin: 0; }
+  .columns { display: grid; gap: 20px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  @media (max-width: 820px) { .columns { grid-template-columns: minmax(0, 1fr); } }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 16px; }
+  label { display: block; font-weight: 600; margin: 0 0 4px; }
+  select, textarea, button { font: inherit; color: inherit; }
+  select, textarea {
+    width: 100%; border: 1px solid var(--line); border-radius: 6px;
+    padding: 8px; background: var(--card);
+  }
+  textarea { min-height: 220px; resize: vertical; }
+  .row { display: grid; grid-template-columns: 2fr 1fr; gap: 12px; margin-bottom: 12px; }
+  @media (max-width: 480px) { .row { grid-template-columns: 1fr; } }
+  .examples { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 14px; align-items: center; }
+  button { cursor: pointer; border-radius: 6px; padding: 8px 14px; border: 1px solid var(--line); background: var(--paper); }
+  button[type="submit"] { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; width: 100%; }
+  button:disabled { opacity: 0.6; cursor: progress; }
+  :focus-visible { outline: 3px solid #e0a100; outline-offset: 2px; }
+  .numbers { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px; }
+  .number { border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
+  .number strong { display: block; font-size: 2rem; line-height: 1.2; font-variant-numeric: tabular-nums; }
+  .number.model { border: 2px solid var(--accent); }
+  .warning { background: var(--warn-bg); border-left: 4px solid var(--warn-line); padding: 8px 12px; margin-bottom: 10px; }
+  .warning p { margin: 0; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  td { border-top: 1px solid var(--line); padding: 6px 0; vertical-align: top; }
+  td:last-child { text-align: right; padding-left: 12px; white-space: nowrap; }
+  section + section { margin-top: 16px; }
+  .error { color: #9b1c1c; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Dự đoán thời hạn tù từ nội dung vụ án<br>
+    <span class="en">Predicting a prison term from the facts of a case</span></h1>
+  <div class="notice">
+    <p><strong>Nguyên mẫu nghiên cứu, không phải tư vấn pháp lý.</strong> Mô hình học từ nhãn trích xuất tự động chưa được đối chiếu, và khoản áp dụng thường do tòa quyết định.</p>
+    <p class="en">Research prototype, not legal advice. The model learned from unreviewed, machine-extracted labels, and the clause is normally decided by the court.</p>
+  </div>
+
+  <div class="columns">
+    <form class="card" id="form">
+      <div class="row">
+        <div>
+          <label for="offense">Tội danh <span class="en">Offence</span></label>
+          <select id="offense">
+            <option value="249">Điều 249 · Tàng trữ trái phép chất ma túy (drug possession)</option>
+            <option value="173">Điều 173 · Trộm cắp tài sản (theft)</option>
+          </select>
+        </div>
+        <div>
+          <label for="clause">Khoản <span class="en">Clause</span></label>
+          <select id="clause">
+            <option value="1">1</option>
+            <option value="2">2</option>
+            <option value="3">3</option>
+            <option value="4">4</option>
+            <option value="">Không ghi (none)</option>
+          </select>
+        </div>
+      </div>
+      <label for="text">Nội dung vụ án <span class="en">Facts of the case</span></label>
+      <textarea id="text" maxlength="20000" required
+        placeholder="Mô tả hành vi, tang vật, giá trị tài sản… Không ghi tên người và mức án. (Describe the facts; no names, no sentence.)"></textarea>
+      <div class="examples">
+        <span class="en">Ví dụ giả định (invented examples):</span>
+        <button type="button" data-example="drugs">Ma túy</button>
+        <button type="button" data-example="theft">Trộm cắp</button>
+        <button type="button" data-example="warning">Có mức án (warning)</button>
+      </div>
+      <button type="submit" id="submit">Dự đoán (Predict)</button>
+    </form>
+
+    <div class="card" aria-live="polite">
+      <p id="empty" class="en">Nhập vụ án rồi bấm “Dự đoán”. Enter a case and press Predict.</p>
+      <p id="error" class="error" hidden></p>
+      <div id="result" hidden>
+        <div id="warnings"></div>
+        <div class="numbers">
+          <div class="number model">Mô hình <span class="en">Model</span>
+            <strong id="months"></strong><span class="en" id="months-years"></span></div>
+          <div class="number">Trung vị cùng khoản <span class="en">Median of the clause</span>
+            <strong id="median"></strong><span class="en" id="median-years"></span></div>
+        </div>
+        <section>
+          <h2>Độ tin cậy trên vụ án chưa từng thấy <span class="en">Accuracy on unseen cases</span></h2>
+          <table><tbody id="accuracy"></tbody></table>
+        </section>
+        <section>
+          <h2>Tình tiết đọc được bằng quy tắc <span class="en">Facts found by rules</span></h2>
+          <table><tbody id="facts"></tbody></table>
+          <p class="en">Bảng này giúp đối chiếu; mô hình dự đoán trực tiếp từ văn bản. This table is for checking; the model predicts from the text itself.</p>
+        </section>
+        <section>
+          <h2>Phần mô hình đã đọc <span class="en">How much the model read</span></h2>
+          <p id="read"></p>
+        </section>
+      </div>
+    </div>
+  </div>
+</main>
+<script>
+  "use strict";
+  // Invented cases. They are not taken from any judgment.
+  const EXAMPLES = {
+    drugs: { offense: "249", clause: "1", text:
+      "Khoảng 14 giờ, lực lượng công an kiểm tra và phát hiện bị cáo cất giấu trong túi quần 01 gói nylon chứa chất bột màu trắng. Kết luận giám định xác định chất bột là ma túy loại Heroine, khối lượng 0,35 gam. Bị cáo khai mua số ma túy trên để sử dụng cho bản thân." },
+    theft: { offense: "173", clause: "1", text:
+      "Lợi dụng lúc chủ nhà đi vắng, bị cáo cạy cửa vào nhà lấy 01 xe mô tô trị giá 15.000.000 đồng và 01 điện thoại di động trị giá 2,5 triệu đồng. Bị cáo mang xe đi cầm cố thì bị phát hiện. Tài sản đã được thu hồi và trả lại cho bị hại. Bị cáo thành khẩn khai báo." },
+    warning: { offense: "249", clause: "1", text:
+      "Bị cáo từng bị xử phạt 2 năm tù về tội trộm cắp tài sản. Lần này bị cáo bị phát hiện cất giữ 0,5 gam ma túy loại Methamphetamine trong người." }
+  };
+  const FACTS = {
+    drug_grams_max: ["Khối lượng lớn nhất (largest weight)", "g"],
+    drug_grams_sum: ["Tổng các khối lượng khác nhau (sum of different weights)", "g"],
+    drug_weight_count: ["Số khối lượng khác nhau (different weights)", ""],
+    drug_heroin: ["Heroin", "flag"],
+    drug_methamphetamine: ["Methamphetamine", "flag"],
+    drug_ketamine: ["Ketamine", "flag"],
+    drug_mdma: ["MDMA", "flag"],
+    drug_cannabis: ["Cần sa (cannabis)", "flag"],
+    drug_opium: ["Thuốc phiện (opium)", "flag"],
+    money_max: ["Số tiền lớn nhất (largest amount)", "đồng"],
+    money_sum: ["Tổng các số tiền khác nhau (sum of different amounts)", "đồng"],
+    money_count: ["Số khoản tiền khác nhau (different amounts)", ""],
+    prior_conviction: ["Tiền án (prior conviction)", "flag"]
+  };
+  const byId = (id) => document.getElementById(id);
+  const number = (value, digits = 1) => value.toLocaleString("vi-VN", { maximumFractionDigits: digits });
+  const percent = (value) => number(100 * value, 0) + "%";
+
+  function years(months) {
+    const whole = Math.round(months);
+    return `≈ ${Math.floor(whole / 12)} năm ${whole % 12} tháng`;
+  }
+  function rows(body, pairs) {
+    body.replaceChildren(...pairs.map(([name, value]) => {
+      const row = document.createElement("tr");
+      for (const content of [name, value]) {
+        const cell = document.createElement("td");
+        cell.textContent = content;
+        row.append(cell);
+      }
+      return row;
+    }));
+  }
+  function show(data) {
+    byId("warnings").replaceChildren(...data.warnings.map((warning) => {
+      const box = document.createElement("div");
+      box.className = "warning";
+      for (const [text, kind] of [[warning.vi, ""], [warning.en, "en"]]) {
+        const line = document.createElement("p");
+        line.textContent = text;
+        line.className = kind;
+        box.append(line);
+      }
+      return box;
+    }));
+    byId("months").textContent = number(data.months) + " tháng";
+    byId("months-years").textContent = years(data.months);
+    byId("median").textContent = number(data.median_months) + " tháng";
+    byId("median-years").textContent = years(data.median_months);
+    const a = data.accuracy;
+    rows(byId("accuracy"), a ? [
+      ["Số vụ kiểm tra cùng tội (unseen cases, this offence)", number(a.defendants, 0)],
+      ["Sai số trung bình của mô hình (model average error)", number(a.mae_months) + " tháng"],
+      ["Sai số trung bình của trung vị (median average error)", number(a.median_mae_months) + " tháng"],
+      ["Mô hình sai không quá 3 tháng (model within 3 months)", percent(a.within_3_months)],
+      ["Mô hình sai không quá 12 tháng (model within 12 months)", percent(a.within_12_months)]
+    ] : [["Chưa có số đo cho tội này (not measured for this offence)", "—"]]);
+    const found = Object.entries(data.facts).map(([key, value]) => {
+      const [name, unit] = FACTS[key] || [key, ""];
+      return [name, unit === "flag" ? "có (yes)" : (number(value, 4) + " " + unit).trim()];
+    });
+    rows(byId("facts"), found.length ? found : [["Không tìm thấy (nothing found)", "—"]]);
+    byId("read").textContent =
+      `${data.chunks_read} / ${data.chunks_total} đoạn (parts of the text, 256 tokens each)`;
+    byId("result").hidden = false;
+  }
+  function fail(message) {
+    byId("result").hidden = true;
+    byId("error").textContent = message;
+    byId("error").hidden = false;
+  }
+
+  for (const button of document.querySelectorAll("[data-example]")) {
+    button.addEventListener("click", () => {
+      const example = EXAMPLES[button.dataset.example];
+      for (const key of ["offense", "clause", "text"]) byId(key).value = example[key];
+      byId("result").hidden = true;
+      byId("error").hidden = true;
+      byId("empty").hidden = false;
+    });
+  }
+  byId("form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    byId("submit").disabled = true;
+    byId("error").hidden = true;
+    byId("empty").hidden = true;
+    try {
+      const response = await fetch("/predict", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          offense: byId("offense").value,
+          clause: byId("clause").value,
+          text: byId("text").value
+        })
+      });
+      const data = await response.json();
+      if (response.ok) show(data); else fail(data.error);
+    } catch {
+      fail("Không kết nối được máy chủ trên máy này. The local server did not answer.");
+    } finally {
+      byId("submit").disabled = false;
+    }
+  });
+</script>
+</body>
+</html>

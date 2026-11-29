@@ -102,18 +102,20 @@ def _encode(tokenizer, texts):
     return [chunk_ids(tokenizer, text, MAX_CHUNKS) for text in texts]
 
 
+def _precision(device):
+    """bfloat16 where the GPU has it (not on a T4); full precision elsewhere."""
+    if device == "cuda" and torch.cuda.is_bf16_supported():
+        return torch.autocast("cuda", dtype=torch.bfloat16)
+    return nullcontext()
+
+
 def _forward(fitted, case_chunks, device):
     flat = [chunk for chunks in case_chunks for chunk in chunks]
     owners = [index for index, chunks in enumerate(case_chunks) for _ in chunks]
     batch = fitted["tokenizer"].pad(
         {"input_ids": flat}, padding=True, return_tensors="pt"
     )
-    precision = (
-        torch.autocast("cuda", dtype=torch.bfloat16)
-        if device == "cuda"
-        else nullcontext()
-    )
-    with precision:
+    with _precision(device):
         output = fitted["model"](
             batch["input_ids"].to(device),
             batch["attention_mask"].to(device),

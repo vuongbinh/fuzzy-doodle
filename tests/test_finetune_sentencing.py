@@ -181,3 +181,17 @@ def test_existing_results_are_not_overwritten(tmp_path, tiny_model):
     with pytest.raises(SystemExit):
         train(tmp_path, tiny_model)
     assert (output / "metrics.json").read_text(encoding="utf-8") == "kept"
+
+
+@pytest.mark.parametrize(
+    "device, supported, reduced",
+    [("cpu", True, False), ("cuda", False, False), ("cuda", True, True)],
+)
+def test_bfloat16_is_used_only_where_the_gpu_supports_it(
+    monkeypatch, device, supported, reduced
+):
+    import torch
+
+    monkeypatch.setattr(torch.cuda, "is_bf16_supported", lambda: supported)
+    precision = finetune_sentencing._precision(device)
+    assert isinstance(precision, torch.autocast) is reduced

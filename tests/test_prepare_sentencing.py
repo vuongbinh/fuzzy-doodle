@@ -31,6 +31,7 @@ def test_prepare_keeps_only_approved_rows_and_drops_evidence():
             "text": "Approved facts.",
             "months": 18,
             "mitigating_count": 0,
+            "reviewed": True,
         }
     ]
 

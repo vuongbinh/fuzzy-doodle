@@ -40,6 +40,37 @@ def candidates(documents):
         }
 
 
+def model_row(annotation, issued_date):
+    """Validate one annotation and assemble the fields a model may use."""
+    doc_name = annotation["doc_name"]
+    defendant_id = annotation["defendant_id"]
+    if not is_text(defendant_id):
+        raise ValueError(f"Missing defendant ID in {doc_name}")
+    row = {
+        "doc_name": doc_name,
+        "defendant_id": defendant_id.strip(),
+        "issued_date": issued_date,
+    }
+    for field in ("province", "offense", "article", "text"):
+        value = annotation[field]
+        if not is_text(value):
+            raise ValueError(f"Missing {field} in {doc_name}")
+        row[field] = value.strip()
+    if "?" in row["article"]:
+        raise ValueError(f"Unresolved law code year in article of {doc_name}")
+    months = annotation["months"]
+    if not is_finite_number(months) or months <= 0:
+        raise ValueError(f"Invalid prison duration in {doc_name}")
+    row["months"] = months
+    for field in ("aggravating_count", "mitigating_count"):
+        value = annotation.get(field)
+        if value is not None:
+            if not is_count(value):
+                raise ValueError(f"Invalid {field} in {doc_name}")
+            row[field] = value
+    return row
+
+
 def modeling_rows(documents, annotations):
     dates = {}
     content_hashes = {}
@@ -65,37 +96,12 @@ def modeling_rows(documents, annotations):
             raise ValueError(
                 f"Approved judgments have duplicate full text at {doc_name}"
             )
-        defendant_id = annotation["defendant_id"]
-        if not is_text(defendant_id):
-            raise ValueError(f"Missing defendant ID in {doc_name}")
-        defendant_id = defendant_id.strip()
-        key = (doc_name, defendant_id)
+        row = model_row(annotation, dates[doc_name])
+        key = (doc_name, row["defendant_id"])
         if key in seen:
             raise ValueError(f"Duplicate defendant in {doc_name}")
         seen.add(key)
-        row = {
-            "doc_name": doc_name,
-            "defendant_id": defendant_id,
-            "issued_date": dates[doc_name],
-        }
-        for field in ("province", "offense", "article", "text"):
-            value = annotation[field]
-            if not is_text(value):
-                raise ValueError(f"Missing {field} in {doc_name}")
-            row[field] = value.strip()
-        if "?" in row["article"]:
-            raise ValueError(f"Unresolved law code year in article of {doc_name}")
-        months = annotation["months"]
-        if not is_finite_number(months) or months <= 0:
-            raise ValueError(f"Invalid prison duration in {doc_name}")
-        row["months"] = months
-        for field in ("aggravating_count", "mitigating_count"):
-            value = annotation.get(field)
-            if value is not None:
-                if not is_count(value):
-                    raise ValueError(f"Invalid {field} in {doc_name}")
-                row[field] = value
-        yield row
+        yield dict(row, reviewed=True)
 
 
 def main() -> None:

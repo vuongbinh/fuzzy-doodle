@@ -1,5 +1,6 @@
 import json
 import threading
+import unicodedata
 from http.client import HTTPConnection
 
 import pytest
@@ -88,7 +89,11 @@ def test_accuracy_comes_from_the_verdict_file(tmp_path):
     offence = {
         "test_defendants": 5,
         "metrics": {
-            "median": {"mae_months": 7},
+            "median": {
+                "mae_months": 7,
+                "within_3_months": 0.5,
+                "within_12_months": 0.9,
+            },
             "final": {
                 "mae_months": 6,
                 "within_3_months": 0.4,
@@ -107,6 +112,8 @@ def test_accuracy_comes_from_the_verdict_file(tmp_path):
             "within_3_months": 0.4,
             "within_12_months": 0.8,
             "median_mae_months": 7,
+            "median_within_3_months": 0.5,
+            "median_within_12_months": 0.9,
         }
     }
 
@@ -225,3 +232,44 @@ def test_the_policy_allows_only_what_the_page_needs(server):
     # The page's icon is an empty data address, so no icon is requested.
     assert "img-src data:" in policy
     assert "http" not in policy and "*" not in policy
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "bị phạt 2 năm tù",
+        "xử phạt tù có thời hạn 3 năm",
+        "hình phạt tù 18 (mười tám) tháng",
+        "bị án tù chung thân",
+        "bị tuyên tử hình",
+        unicodedata.normalize("NFD", "bị phạt 2 năm tù"),
+    ],
+)
+def test_common_ways_of_stating_a_term_are_warned_about(fitted, sentence):
+    assert "prison term" in warnings(ask(fitted, text=f"Bị cáo {sentence}."))
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Chấp hành xong án phạt tù ngày 5 tháng 3 năm 2020.",
+        "Sau 2 năm bị cáo lại phạm tội.",
+    ],
+)
+def test_dates_and_durations_alone_are_not_a_stated_term(fitted, text):
+    assert ask(fitted, text=text)["warnings"] == []
+
+
+def test_composed_and_decomposed_text_give_the_same_result(fitted):
+    text = "Bị cáo cất giữ 0,35 gam ma túy loại Hêrôin."
+    composed = ask(fitted, text=unicodedata.normalize("NFC", text))
+    decomposed = ask(fitted, text=unicodedata.normalize("NFD", text))
+    assert decomposed == composed
+
+
+def test_the_page_says_the_errors_are_averages_beside_the_median():
+    from scripts.demo import PAGE
+
+    page = PAGE.read_text(encoding="utf-8")
+    assert "not the error of this prediction" in page
+    assert "median_within_3_months" in page and "median_within_12_months" in page

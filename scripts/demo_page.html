@@ -49,7 +49,8 @@
   .warning p { margin: 0; }
   table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
   td { border-top: 1px solid var(--line); padding: 6px 0; vertical-align: top; }
-  td:last-child { text-align: right; padding-left: 12px; white-space: nowrap; }
+  td + td { text-align: right; padding-left: 12px; white-space: nowrap; }
+  #accuracy tr:first-child td { font-weight: 600; font-size: 0.875em; }
   section + section { margin-top: 16px; }
   .error { color: #9b1c1c; }
   [hidden] { display: none !important; }
@@ -111,6 +112,7 @@
         <section>
           <h2>Độ tin cậy trên vụ án chưa từng thấy <span class="en">Accuracy on unseen cases</span></h2>
           <table><tbody id="accuracy"></tbody></table>
+          <p class="en" id="accuracy-note"></p>
         </section>
         <section>
           <h2>Tình tiết đọc được bằng quy tắc <span class="en">Facts found by rules</span></h2>
@@ -162,10 +164,10 @@
     if (whole < 12) return "";
     return `≈ ${Math.floor(whole / 12)} năm` + (rest ? ` ${rest} tháng` : "");
   }
-  function rows(body, pairs) {
-    body.replaceChildren(...pairs.map(([name, value]) => {
+  function rows(body, lines) {
+    body.replaceChildren(...lines.map((cells) => {
       const row = document.createElement("tr");
-      for (const content of [name, value]) {
+      for (const content of cells) {
         const cell = document.createElement("td");
         cell.textContent = content;
         row.append(cell);
@@ -191,12 +193,18 @@
     byId("median-years").textContent = years(data.median_months);
     const a = data.accuracy;
     rows(byId("accuracy"), a ? [
-      ["Số vụ kiểm tra cùng tội (unseen cases, this offence)", number(a.defendants, 0)],
-      ["Sai số trung bình của mô hình (model average error)", number(a.mae_months) + " tháng"],
-      ["Sai số trung bình của trung vị (median average error)", number(a.median_mae_months) + " tháng"],
-      ["Mô hình sai không quá 3 tháng (model within 3 months)", percent(a.within_3_months)],
-      ["Mô hình sai không quá 12 tháng (model within 12 months)", percent(a.within_12_months)]
+      ["", "Mô hình", "Trung vị"],
+      ["Sai số trung bình (average error)",
+        number(a.mae_months) + " tháng", number(a.median_mae_months) + " tháng"],
+      ["Sai không quá 3 tháng (within 3 months)",
+        percent(a.within_3_months), percent(a.median_within_3_months)],
+      ["Sai không quá 12 tháng (within 12 months)",
+        percent(a.within_12_months), percent(a.median_within_12_months)]
     ] : [["Chưa có số đo cho tội này (not measured for this offence)", "—"]]);
+    byId("accuracy-note").textContent = a
+      ? `Tính trên ${a.defendants} vụ chưa từng thấy cùng tội, gộp mọi khoản; đây không phải sai số của dự đoán này. ` +
+        `Averaged over ${a.defendants} unseen cases of this offence, all clauses together; not the error of this prediction.`
+      : "";
     const found = Object.entries(data.facts).map(([key, value]) => {
       const [name, unit] = FACTS[key] || [key, ""];
       return [name, unit === "flag" ? "có (yes)" : (number(value, 4) + " " + unit).trim()];

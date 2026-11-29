@@ -4,6 +4,7 @@ import argparse
 import json
 import math
 import re
+import unicodedata
 from datetime import date
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -25,12 +26,19 @@ from src.sentencing_features import extract_facts
 PAGE = Path(__file__).with_name("demo_page.html")
 MAX_TEXT = 20_000
 MAX_BODY = 100_000
-_PRISON_TERM = re.compile(r"(?:năm|tháng)\s+tù", re.IGNORECASE)
+_PRISON_TERM = re.compile(
+    r"(?:năm|tháng)\s+tù|chung\s+thân|tử\s+hình"
+    # "phạt tù ... 3 năm", but not a date such as "phạt tù ngày 5 tháng 3".
+    r"|(?:phạt\s+tù|án\s+tù|tù\s+có\s+thời\s+hạn)(?:(?!ngày)\D){0,25}"
+    r"\d+\s*(?:\([^)]{0,30}\))?\s*(?:năm|tháng)",
+    re.IGNORECASE,
+)
 _WARNINGS = {
     "term": {
-        "vi": "Văn bản có nêu mức phạt tù. Mô hình chưa từng được xem mức án; hãy bỏ "
-        "phần đó.",
-        "en": "The text states a prison term. The model was never shown one; remove it.",
+        "vi": "Văn bản có nêu mức phạt tù (của vụ này hoặc vụ trước). Văn bản huấn "
+        "luyện không chứa mức án; hãy bỏ phần nêu mức án.",
+        "en": "The text states a prison term (for this case or an earlier one). The "
+        "model's training text held none; remove the length of the sentence.",
     },
     "long": {
         "vi": "Văn bản dài hơn phần mô hình đọc; chỉ một số đoạn được dùng.",
@@ -53,6 +61,8 @@ def predict_case(
         raise ValueError("Choose a clause from 1 to 4, or none")
     if not isinstance(text, str) or not text.strip() or len(text) > MAX_TEXT:
         raise ValueError(f"Enter the facts of the case, at most {MAX_TEXT} characters")
+    # The model learned composed Vietnamese; some programs paste it decomposed.
+    text = unicodedata.normalize("NFC", text)
     article = f"BLHS2015:{offense}" + (f".{clause}" if clause else "")
     # The term is unknown here; no step below reads it.
     case = Case(
@@ -92,13 +102,12 @@ def read_accuracy(verdict_path: Path) -> dict:
     for number, offense in OFFENSES.items():
         tested = verdict["by_offense"].get(offense)
         if tested:
-            final = tested["metrics"]["final"]
+            final, median = (tested["metrics"][name] for name in ("final", "median"))
+            measures = ("mae_months", "within_3_months", "within_12_months")
             accuracy[number] = {
                 "defendants": tested["test_defendants"],
-                "mae_months": final["mae_months"],
-                "within_3_months": final["within_3_months"],
-                "within_12_months": final["within_12_months"],
-                "median_mae_months": tested["metrics"]["median"]["mae_months"],
+                **{name: final[name] for name in measures},
+                **{f"median_{name}": median[name] for name in measures},
             }
     return accuracy
 

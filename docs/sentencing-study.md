@@ -34,10 +34,10 @@ Kết quả mặc định ở `data/sentencing`. Dùng `--sample-per-year 5` đ�
 Cài phụ thuộc của pipeline.
 
 ```powershell
-uv sync --group sentencing
+uv sync
 ```
 
-Nhóm `sentencing` trong `pyproject.toml` gồm DuckDB, LightGBM, py-vncorenlp, scikit-learn và Transformers. NumPy và PyTorch thuộc phụ thuộc chính của dự án. Chạy các lệnh `python` bên dưới từ thư mục gốc của kho mã, trong môi trường `.venv` vừa đồng bộ.
+Các phụ thuộc trong `pyproject.toml` gồm DuckDB, LightGBM, NumPy, py-vncorenlp, scikit-learn, PyTorch và Transformers. Chạy các lệnh `python` bên dưới từ thư mục gốc của kho mã, trong môi trường `.venv` vừa đồng bộ.
 
 Lấy mẫu năm bản án mỗi năm bằng lệnh kiểm kê ở mục trên kèm `--sample-per-year 5`; script ghi mẫu vào `data/sentencing/sample.jsonl`. Tạo danh sách ứng viên từ mẫu này.
 

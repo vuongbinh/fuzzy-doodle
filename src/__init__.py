@@ -1,1 +1,1 @@
-"""Vietnamese news RAG and knowledge graph."""
+"""Extraction and checks for Vietnamese sentencing research."""

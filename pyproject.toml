@@ -1,22 +1,17 @@
 [project]
 name = "fuzzy-doodle"
 version = "0.1.0"
-description = "Vietnamese news RAG and knowledge graph"
+description = "Prison-term prediction from Vietnamese criminal judgments"
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
-    "anthropic",
-    "httpx",
-    "lightrag-hku==1.5.8",
-    "networkx",
+    "duckdb",
+    "lightgbm",
     "numpy",
-    "ollama",
-    "openai",
-    "python-dotenv",
-    "pyyaml",
-    "sentence-transformers",
+    "py-vncorenlp",
+    "scikit-learn",
     "torch",
-    "trafilatura",
+    "transformers",
 ]
 
 [dependency-groups]
@@ -25,20 +20,9 @@ dev = [
     "ruff",
 ]
 
-sentencing = [
-    "duckdb",
-    "lightgbm",
-    "py-vncorenlp",
-    "scikit-learn",
-    "transformers",
-]
-
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]
-addopts = "-m 'not live'"
-filterwarnings = ["ignore:SOCKS support in urllib3"]
-markers = ["live: calls a real model and real news sites"]
 
 [[tool.uv.index]]
 name = "pytorch-cu130"

@@ -50,6 +50,16 @@ def sample(documents, size: int) -> list[dict]:
     return picked
 
 
+def write_texts(output_dir: Path, documents: list[dict]) -> list[str]:
+    """Save each document's text as a numbered file; return the relative names."""
+    (output_dir / "texts").mkdir(parents=True, exist_ok=True)
+    files = []
+    for number, doc in enumerate(documents, 1):
+        files.append(f"texts/{number:03}.md")
+        (output_dir / files[-1]).write_text(doc["markdown"], encoding="utf-8")
+    return files
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("documents", type=Path)
@@ -76,12 +86,10 @@ def main(argv=None):
         for draft in read_jsonl(args.drafts)
         if draft["doc_name"] in names
     }
-    (args.output_dir / "texts").mkdir(parents=True, exist_ok=True)
+    files = write_texts(args.output_dir, picked)
     write_jsonl(args.output_dir / "review-sample.jsonl", picked)
     gold = []
-    for number, doc in enumerate(picked, 1):
-        file = f"texts/{number:03}.md"
-        (args.output_dir / file).write_text(doc["markdown"], encoding="utf-8")
+    for doc, file in zip(picked, files, strict=True):
         gold.append(
             {
                 "doc_name": doc["doc_name"],

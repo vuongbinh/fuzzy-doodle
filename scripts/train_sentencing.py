@@ -8,6 +8,8 @@ from dataclasses import dataclass
 from datetime import date
 from itertools import combinations
 import json
+from operator import itemgetter
+import os
 from pathlib import Path
 from statistics import median
 
@@ -24,6 +26,7 @@ from src.sentencing_checks import (
 DEFAULT_PHOBERT = "vinai/phobert-base-v2"
 DEFAULT_PHOBERT_REVISION = "86cd7fd4c148980922ac11a2cf5e257f2ba639e1"
 PREDICTION_FLOOR_MONTHS = 0
+CHUNK_TOKENS = 256
 
 
 @dataclass(frozen=True)
@@ -122,13 +125,21 @@ def yearly_folds(
     ]
 
 
-def median_predictions(train: list[Case], test: list[Case]) -> np.ndarray:
+def fit_medians(train: list[Case]) -> tuple[dict[tuple[str, str], float], float]:
+    """Median term of each (offense, article), and of all cases."""
     grouped = defaultdict(list)
     for row in train:
         grouped[row.offense, row.article].append(row.months)
     medians = {key: median(values) for key, values in grouped.items()}
-    fallback = median(row.months for row in train)
-    return np.array([medians.get((row.offense, row.article), fallback) for row in test])
+    return medians, median(row.months for row in train)
+
+
+def apply_medians(medians, fallback, rows: list[Case]) -> np.ndarray:
+    return np.array([medians.get((row.offense, row.article), fallback) for row in rows])
+
+
+def median_predictions(train: list[Case], test: list[Case]) -> np.ndarray:
+    return apply_medians(*fit_medians(train), test)
 
 
 def structured_features(
@@ -185,6 +196,39 @@ def lightgbm_predictions(train_x, test_x, labels, model_path=None) -> np.ndarray
     return np.maximum(PREDICTION_FLOOR_MONTHS, model.booster_.predict(test_x))
 
 
+def word_segmenter(vncorenlp_dir: Path | None):
+    """Join words with VnCoreNLP, or keep text that is already segmented."""
+    if vncorenlp_dir is None:
+        return lambda text: text
+
+    import py_vncorenlp
+
+    cwd = Path.cwd()
+    try:
+        segmenter = py_vncorenlp.VnCoreNLP(
+            annotators=["wseg"], save_dir=str(vncorenlp_dir.resolve())
+        )
+    finally:
+        os.chdir(cwd)
+    return lambda text: " ".join(segmenter.word_segment(text))
+
+
+def chunk_ids(tokenizer, text: str, max_chunks: int) -> list[list[int]]:
+    """Token ids of evenly spaced chunks of one segmented text."""
+    max_tokens = CHUNK_TOKENS - tokenizer.num_special_tokens_to_add(pair=False)
+    token_ids = tokenizer.encode(text, add_special_tokens=False, verbose=False)
+    if not token_ids:
+        raise ValueError("word segmentation produced an empty model input")
+    starts = range(0, len(token_ids), max_tokens)
+    selected = np.linspace(0, len(starts) - 1, min(len(starts), max_chunks), dtype=int)
+    return [
+        tokenizer.build_inputs_with_special_tokens(
+            token_ids[starts[index] : starts[index] + max_tokens]
+        )
+        for index in selected
+    ]
+
+
 def phobert_embeddings(
     texts: list[str],
     segment,
@@ -202,7 +246,6 @@ def phobert_embeddings(
         model_id, use_fast=False, revision=revision
     )
     model = AutoModel.from_pretrained(model_id, revision=revision).to(device).eval()
-    max_tokens = 256 - tokenizer.num_special_tokens_to_add(pair=False)
     vectors = np.zeros((len(texts), model.config.hidden_size), dtype=np.float32)
     counts = np.zeros(len(texts), dtype=np.int32)
     pending = []
@@ -223,22 +266,8 @@ def phobert_embeddings(
         owners.clear()
 
     for owner, text in enumerate(texts):
-        token_ids = tokenizer.encode(
-            segment(text), add_special_tokens=False, verbose=False
-        )
-        if not token_ids:
-            raise ValueError("word segmentation produced an empty model input")
-        starts = range(0, len(token_ids), max_tokens)
-        selected = np.linspace(
-            0, len(starts) - 1, min(len(starts), max_chunks), dtype=int
-        )
-        for index in selected:
-            start = starts[index]
-            pending.append(
-                tokenizer.build_inputs_with_special_tokens(
-                    token_ids[start : start + max_tokens]
-                )
-            )
+        for chunk in chunk_ids(tokenizer, segment(text), max_chunks):
+            pending.append(chunk)
             owners.append(owner)
             if len(pending) == batch_size:
                 flush()
@@ -278,8 +307,14 @@ def evaluate(train, test, *, median_only=False, output_dir=None, embeddings=None
                 output_dir / "phobert_lightgbm.txt" if output_dir else None,
             )
 
+    residuals = residual_rows(test, predictions)
+    return error_metrics(residuals), residuals
+
+
+def residual_rows(rows: list[Case], predictions: dict) -> list[dict]:
+    """One output row per case; the last model's prediction is the reference."""
     reference = next(reversed(predictions))
-    residuals = [
+    return [
         {
             "doc_name": row.doc_name,
             "defendant_id": row.defendant_id,
@@ -296,9 +331,8 @@ def evaluate(train, test, *, median_only=False, output_dir=None, embeddings=None
             },
             "reviewed": row.reviewed,
         }
-        for index, row in enumerate(test)
+        for index, row in enumerate(rows)
     ]
-    return error_metrics(residuals), residuals
 
 
 def _absolute_errors(residuals, model) -> np.ndarray:
@@ -308,12 +342,18 @@ def _absolute_errors(residuals, model) -> np.ndarray:
 
 
 def error_metrics(residuals) -> dict:
+    actual = np.array([row["actual_months"] for row in residuals])
+    variation = np.square(actual - actual.mean()).sum()
     metrics = {}
     for name in residuals[0]["predictions"]:
         errors = _absolute_errors(residuals, name)
+        squared = np.square(errors)
         metrics[name] = {
             "mae_months": float(errors.mean()),
-            "rmse_months": float(np.sqrt(np.square(errors).mean())),
+            "rmse_months": float(np.sqrt(squared.mean())),
+            "r2": float(1 - squared.sum() / variation) if variation else None,
+            "within_3_months": float(np.mean(errors <= 3)),
+            "within_12_months": float(np.mean(errors <= 12)),
         }
     return metrics
 
@@ -352,11 +392,11 @@ def mae_differences(residuals) -> dict:
     return differences
 
 
-def group_results(residuals, field) -> dict:
-    """Errors and observed terms for each value of one residual field."""
+def group_results(residuals, key) -> dict:
+    """Errors and observed terms for each group `key` assigns residual rows to."""
     groups = defaultdict(list)
     for row in residuals:
-        groups[row[field]].append(row)
+        groups[key(row)].append(row)
     results = {}
     for value, rows in sorted(groups.items()):
         months = defaultdict(list)
@@ -427,8 +467,8 @@ def evaluate_years(folds, first_year, *, median_only, embeddings):
         "first_test_year": first_year,
         "years": years,
         "metrics": error_metrics(residuals),
-        "by_offense": group_results(residuals, "offense"),
-        "by_article": group_results(residuals, "article"),
+        "by_offense": group_results(residuals, itemgetter("offense")),
+        "by_article": group_results(residuals, itemgetter("article")),
     }
     return summary, residuals
 
@@ -502,24 +542,7 @@ def main(argv=None):
         parser.error(str(exc))
 
     def embed(texts):
-        def segment(text):
-            return text
-
-        if args.vncorenlp_dir:
-            import os
-            import py_vncorenlp
-
-            cwd = Path.cwd()
-            try:
-                segmenter = py_vncorenlp.VnCoreNLP(
-                    annotators=["wseg"], save_dir=str(args.vncorenlp_dir.resolve())
-                )
-            finally:
-                os.chdir(cwd)
-
-            def segment(text):
-                return " ".join(segmenter.word_segment(text))
-
+        segment = word_segmenter(args.vncorenlp_dir)
         return phobert_embeddings(
             texts,
             segment,

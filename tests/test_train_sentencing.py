@@ -1,15 +1,21 @@
 from datetime import date
 import json
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
 from scripts.train_sentencing import (
     Case,
+    apply_medians,
+    chunk_ids,
+    error_metrics,
     evaluate,
+    fit_medians,
     judgment_interval,
     structured_features,
     temporal_split,
+    word_segmenter,
 )
 
 
@@ -174,7 +180,6 @@ def test_load_cases_rejects_non_numeric_months(tmp_path, months):
 
 def test_lightgbm_clips_negative_predictions(monkeypatch):
     import sys
-    from types import SimpleNamespace
 
     from scripts.train_sentencing import lightgbm_predictions
 
@@ -406,3 +411,41 @@ def test_rolling_metrics_break_errors_down_by_offense_and_article(tmp_path):
         assert group["mae_differences"] == {}
         assert group["median_actual_months_by_year"] == {"2019": 17, "2020": 30}
         assert "median" in group["metrics"]
+
+
+def test_error_metrics_report_fit_and_closeness():
+    rows = [
+        {"actual_months": actual, "predictions": {"m": predicted}}
+        for actual, predicted in ((10, 10), (20, 24), (30, 50))
+    ]
+    result = error_metrics(rows)["m"]
+    assert result["r2"] == pytest.approx(1 - 416 / 200)
+    assert result["within_3_months"] == pytest.approx(1 / 3)
+    assert result["within_12_months"] == pytest.approx(2 / 3)
+    same = [{"actual_months": 5, "predictions": {"m": 6}}] * 2
+    assert error_metrics(same)["m"]["r2"] is None
+
+
+def test_medians_fall_back_for_an_unseen_group():
+    medians, fallback = fit_medians(
+        [case("a", 2023, 6), case("b", 2023, 10), case("c", 2023, 30, "B")]
+    )
+    unseen = [case("d", 2025, 1), case("e", 2025, 1, "C")]
+    assert apply_medians(medians, fallback, unseen).tolist() == [8, 10]
+
+
+def test_chunk_ids_are_spread_over_a_long_text():
+    tokenizer = SimpleNamespace(
+        encode=lambda text, **_: list(range(len(text.split()))),
+        num_special_tokens_to_add=lambda pair: 2,
+        build_inputs_with_special_tokens=lambda ids: [-1, *ids, -2],
+    )
+    chunks = chunk_ids(tokenizer, "w " * 1000, 2)
+    assert [len(chunk) for chunk in chunks] == [256, 1000 - 3 * 254 + 2]
+    assert chunks[0][1] == 0 and chunks[-1][-2] == 999
+    with pytest.raises(ValueError, match="empty"):
+        chunk_ids(tokenizer, "", 2)
+
+
+def test_word_segmenter_leaves_presegmented_text_alone():
+    assert word_segmenter(None)("a b") == "a b"

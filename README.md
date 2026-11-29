@@ -17,6 +17,7 @@ have not been reviewed.
 | [docs/sentencing-model-report.md](docs/sentencing-model-report.md) | Detailed scores of the first three models |
 | [docs/sentencing-finetune-results.md](docs/sentencing-finetune-results.md) | Fine-tuned PhoBERT: scores, saved model, commands |
 | [docs/sentencing-model-v2-results.md](docs/sentencing-model-v2-results.md) | More data and legal facts: locked test, hand checks |
+| [docs/sentencing-demo.md](docs/sentencing-demo.md) | The demo screen: how to start it and explain it |
 
 ## Setup
 
@@ -57,6 +58,7 @@ Run each from the project folder with `uv run python -m scripts.<name> --help`.
 | `facts_model` | Predict terms from extracted legal facts alone |
 | `compare_runs` | Judge a new model against the median and the current model |
 | `check_samples` | Draw cases to check by hand and score the checks |
+| `demo` | Show a saved model's prediction on a local web page |
 
 ## Development
 

@@ -211,3 +211,17 @@ def test_a_missing_file_stops_the_start_with_its_name(tmp_path, capsys, missing)
     with pytest.raises(SystemExit):
         main([str(part) for pair in paths.items() for part in pair])
     assert "gone" in capsys.readouterr().err
+
+
+def test_the_policy_allows_only_what_the_page_needs(server):
+    port, _ = server
+    connection = HTTPConnection("127.0.0.1", port, timeout=10)
+    connection.request("GET", "/")
+    response = connection.getresponse()
+    policy = response.getheader("Content-Security-Policy")
+    response.read()
+    connection.close()
+    assert "default-src 'none'" in policy
+    # The page's icon is an empty data address, so no icon is requested.
+    assert "img-src data:" in policy
+    assert "http" not in policy and "*" not in policy

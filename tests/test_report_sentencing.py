@@ -135,3 +135,22 @@ def test_rejects_missing_issue_date():
     del bad["issued_date"]
     with pytest.raises(ValueError, match="issued_date"):
         build_report([bad])
+
+
+def test_report_can_use_another_models_predictions():
+    rows = [
+        dict(row("a", "North", "173.1", 5), predictions={"median": 15}),
+        dict(row("b", "South", "173.1", 1), predictions={"median": 3}),
+    ]
+    reference = build_report(rows, draws=100, min_peer_cases=1)
+    assert reference["method"]["model"] is None
+    assert reference["provinces"][0]["peer_adjusted_gap_months"] == pytest.approx(4)
+    median = build_report(rows, draws=100, min_peer_cases=1, model="median")
+    assert median["method"]["model"] == "median"
+    # Residuals against the median predictions are 2 and 10.
+    assert median["provinces"][0]["peer_adjusted_gap_months"] == pytest.approx(-8)
+
+
+def test_report_rejects_rows_without_the_requested_model():
+    with pytest.raises(ValueError, match="row 1.*median"):
+        build_report([row("a", "North", "173.1", 1)], model="median")

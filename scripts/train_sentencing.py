@@ -352,6 +352,27 @@ def mae_differences(residuals) -> dict:
     return differences
 
 
+def group_results(residuals, field) -> dict:
+    """Errors and observed terms for each value of one residual field."""
+    groups = defaultdict(list)
+    for row in residuals:
+        groups[row[field]].append(row)
+    results = {}
+    for value, rows in sorted(groups.items()):
+        months = defaultdict(list)
+        for row in rows:
+            months[row["issued_date"][:4]].append(row["actual_months"])
+        results[value] = {
+            "test_defendants": len(rows),
+            "metrics": error_metrics(rows),
+            "mae_differences": mae_differences(rows),
+            "median_actual_months_by_year": {
+                year: median(values) for year, values in sorted(months.items())
+            },
+        }
+    return results
+
+
 def _split_counts(train, held_out, name="test") -> dict:
     return {
         "train_defendants": len(train),
@@ -402,17 +423,12 @@ def evaluate_years(folds, first_year, *, median_only, embeddings):
             }
         )
         residuals.extend(rows)
-    by_offense = defaultdict(list)
-    for row in residuals:
-        by_offense[row["offense"]].append(row)
     summary = {
         "first_test_year": first_year,
         "years": years,
         "metrics": error_metrics(residuals),
-        "by_offense": {
-            offense: {"test_defendants": len(rows), "metrics": error_metrics(rows)}
-            for offense, rows in sorted(by_offense.items())
-        },
+        "by_offense": group_results(residuals, "offense"),
+        "by_article": group_results(residuals, "article"),
     }
     return summary, residuals
 

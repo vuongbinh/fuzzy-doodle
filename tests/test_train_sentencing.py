@@ -375,3 +375,34 @@ def test_load_cases_rejects_non_boolean_reviewed(tmp_path):
     write_rows(path, [("a", 2019, 6, "yes")])
     with pytest.raises(ValueError, match="invalid defendant record"):
         load_cases(path)
+
+
+def test_rolling_metrics_break_errors_down_by_offense_and_article(tmp_path):
+    from scripts import train_sentencing
+
+    path = tmp_path / "defendants.jsonl"
+    write_rows(
+        path,
+        [
+            ("a", 2018, 6, False),
+            ("b", 2019, 14, False),
+            ("c", 2019, 20, False),
+            ("d", 2020, 30, False),
+        ],
+    )
+    train_sentencing.main(
+        [
+            str(path),
+            "--output-dir",
+            str(tmp_path),
+            "--median-only",
+            "--first-test-year",
+            "2019",
+        ]
+    )
+    summary = json.loads((tmp_path / "metrics.json").read_text(encoding="utf-8"))
+    for group in (summary["by_offense"]["A"], summary["by_article"]["1"]):
+        assert group["test_defendants"] == 3
+        assert group["mae_differences"] == {}
+        assert group["median_actual_months_by_year"] == {"2019": 17, "2020": 30}
+        assert "median" in group["metrics"]

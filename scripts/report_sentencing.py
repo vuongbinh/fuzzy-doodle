@@ -26,6 +26,16 @@ def _months(row, field):
     return value
 
 
+def _predicted(row, model):
+    """The reference prediction, or the named model's prediction."""
+    if model is None:
+        return _months(row, "predicted_months")
+    predictions = row.get("predictions")
+    if not isinstance(predictions, dict) or model not in predictions:
+        raise ValueError(f"predictions has no model {model}")
+    return _months(predictions, model)
+
+
 def _issue_year(row):
     value = _required_text(row, "issued_date")
     try:
@@ -110,7 +120,9 @@ def _peer_bootstrap(strata, eligible, provinces, draws, random):
     return estimates
 
 
-def build_report(rows, *, draws=20000, seed=42, min_cases=30, min_peer_cases=10):
+def build_report(
+    rows, *, draws=20000, seed=42, min_cases=30, min_peer_cases=10, model=None
+):
     """Compare residuals in matched offense, article and issue-year strata."""
     if min(draws, min_cases, min_peer_cases) < 1 or seed < 0:
         raise ValueError(
@@ -132,7 +144,7 @@ def build_report(rows, *, draws=20000, seed=42, min_cases=30, min_peer_cases=10)
                 _required_text(row, "article"),
                 _issue_year(row),
             )
-            residual = _months(row, "actual_months") - _months(row, "predicted_months")
+            residual = _months(row, "actual_months") - _predicted(row, model)
             if case_province.setdefault(case, province) != province:
                 raise ValueError("case assigned to multiple provinces")
         except ValueError as error:
@@ -219,6 +231,7 @@ def build_report(rows, *, draws=20000, seed=42, min_cases=30, min_peer_cases=10)
         "labels": label_status(reviewed),
         "method": {
             "residual": "actual_months minus predicted_months",
+            "model": model,
             "interval": "95% percentile bootstrap within province, resampling cases",
             "adjusted_interval": (
                 "95% percentile bootstrap resampling cases separately within every province "
@@ -254,6 +267,9 @@ def main():
         "residuals", type=Path, help="Held-out defendant residuals in JSONL"
     )
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument(
+        "--model", help="Use this model's predictions instead of the reference model"
+    )
     parser.add_argument("--draws", type=int, default=20000)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--min-cases", type=int, default=30)
@@ -268,6 +284,7 @@ def main():
                 seed=args.seed,
                 min_cases=args.min_cases,
                 min_peer_cases=args.min_peer_cases,
+                model=args.model,
             )
         args.output.write_text(
             json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"

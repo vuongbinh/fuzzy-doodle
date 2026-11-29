@@ -3,7 +3,7 @@ import zipfile
 
 import pytest
 
-from scripts import run_colab
+from scripts import colab_job, run_colab
 from scripts.colab_job import package
 
 
@@ -193,3 +193,26 @@ def test_the_stop_hint_names_the_session_in_use(tmp_path, fake, capsys):
     fake.failures["stop"] = RuntimeError("offline")
     run_colab.main([*arguments(tmp_path), "--session", "mine"])
     assert "colab stop -s mine" in capsys.readouterr().out
+
+
+def test_an_earlier_job_on_the_machine_leaves_nothing_behind(tmp_path, monkeypatch):
+    for name in ("out/metrics.json", "job/stale.py", "results.zip.007"):
+        (tmp_path / name).parent.mkdir(exist_ok=True)
+        (tmp_path / name).write_text("old", encoding="utf-8")
+    with zipfile.ZipFile(tmp_path / "job.zip", "w") as bundle:
+        bundle.writestr("input.jsonl", "{}")
+    monkeypatch.setattr(colab_job, "ROOT", tmp_path)
+    monkeypatch.setattr(colab_job.shutil, "which", lambda name: name)
+    monkeypatch.setattr(colab_job, "stream", lambda *args, **kwargs: None)
+    colab_job.main()
+    assert not (tmp_path / "job/stale.py").exists()
+    assert not (tmp_path / "results.zip.007").exists()
+    with zipfile.ZipFile(tmp_path / "results.zip") as results:
+        assert results.namelist() == ["train.log"]
+
+
+def test_an_interrupted_stop_still_tells_the_owner_how_to_stop(tmp_path, fake, capsys):
+    fake.failures["stop"] = KeyboardInterrupt()
+    with pytest.raises(KeyboardInterrupt):
+        run_colab.main(arguments(tmp_path))
+    assert "colab stop -s sentencing" in capsys.readouterr().out

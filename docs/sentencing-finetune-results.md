@@ -4,12 +4,12 @@
 
 ## Verdict
 
-**By the rule fixed before training, the model beats the median.** On cases from 2025 and 2026 its average error is 0.44 months lower (95% interval 0.17 to 0.71 lower).
+**By the rule fixed before training, the model beats the median.** On cases from 2025 and 2026 its average error is 0.44 months lower (95% interval 0.16 to 0.71 lower).
 
 The gain is small and uneven:
 
 - It comes from **drug possession** (1.19 months lower). On **theft** the model is worse (0.53 months higher).
-- The model is **less often close**: within 3 months in 30.7% of cases against 36.8% for the median. It makes fewer large errors.
+- The model is **less often close**: within 3 months in 30.7% of cases against 36.8% for the median. It is also more often off by more than 12 months (24.8% against 22.0%). Its lower RMSE comes from smaller extreme errors.
 - Case by case it is closer than the median in 50.6% of cases and farther in 49.4%.
 
 It is not reliable enough to predict an individual sentence: the average error is about 8 months.
@@ -67,7 +67,7 @@ Sentences rose in 2025-2026, and the model predicts longer terms than the median
 | Drug possession | +2.49 | 11.59 | 10.93 | 10.40 | −0.53 [−0.85; −0.22] |
 | Theft | +1.41 | 5.15 | 5.75 | 5.68 | −0.07 [−0.40; 0.24] |
 
-- **Drug possession:** about half of the gain is the general raise. The rest, about 0.5 months, comes from telling cases apart.
+- **Drug possession:** about half of the gain is the general raise. The rest, about 0.5 months, comes from differences within the offence, between clauses and between cases. The correlations below suggest that part of it is case by case.
 - **Theft:** raising predictions hurts, and the model is no better than the raised median.
 
 Within one clause and year the median gives every case the same number. The model's predictions do rank cases to a degree (Spearman correlation, groups of 30 or more):

@@ -49,7 +49,12 @@ def package(out: Path, root: Path, part_bytes: int = PART_BYTES) -> None:
 
 def main():
     job, out = ROOT / "job", ROOT / "out"
-    out.mkdir(exist_ok=True)
+    # A session may be reused: old results must never pass for this run's.
+    for folder in (job, out):
+        shutil.rmtree(folder, ignore_errors=True)
+    for leftover in [ROOT / "parts.txt", *ROOT.glob("results.zip*")]:
+        leftover.unlink(missing_ok=True)
+    out.mkdir()
     try:
         with (out / "train.log").open("w", encoding="utf-8") as log:
             with zipfile.ZipFile(ROOT / "job.zip") as bundle:

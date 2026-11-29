@@ -85,8 +85,11 @@ def run(
         finally:
             try:
                 colab("stop", *session)
-            except Exception:
+            except BaseException as error:
                 print(_stop_hint(name))
+                # A second interrupt must still end the program.
+                if not isinstance(error, Exception):
+                    raise
             try:
                 colab("usage")
             except Exception:

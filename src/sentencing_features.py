@@ -44,7 +44,7 @@ _THOUSANDS = re.compile(r"\d{1,3}(?:[.,]\d{3})+")
 _SMALLEST_BARE_AMOUNT = 1000
 _PRIOR = re.compile(
     r"(?P<before>(?:không|chưa)\s+(?:có\s+)?)?tiền án"
-    r"(?P<after>(?:\s*,\s*tiền sự)?\s*:\s*(?:không|chưa))?"
+    r"(?P<after>(?:\s*(?:[,/–-]|và)\s*tiền sự)?\s*:\s*(?:không|chưa))?"
 )
 
 

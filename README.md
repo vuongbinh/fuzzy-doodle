@@ -14,6 +14,8 @@ have not been reviewed.
 |---|---|
 | [docs/sentencing-study.md](docs/sentencing-study.md) | Method and pipeline (Vietnamese) |
 | [docs/sentencing-results.md](docs/sentencing-results.md) | Preliminary results, review and rerun commands (Vietnamese) |
+| [docs/sentencing-model-report.md](docs/sentencing-model-report.md) | Detailed scores of the first three models |
+| [docs/sentencing-finetune-results.md](docs/sentencing-finetune-results.md) | Fine-tuned PhoBERT: scores, saved model, commands |
 
 ## Setup
 
@@ -23,7 +25,9 @@ uv sync
 
 Training the text model also needs Java, a VnCoreNLP model folder and the
 `vinai/phobert-base-v2` model. A CUDA GPU is used when available. Judgment text
-is processed on your computer.
+is processed on your computer, except by `run_colab`, which sends the training
+file to a temporary Colab session on your account. That needs Google's `colab`
+tool (`uv tool install google-colab-cli`).
 
 ## Data
 
@@ -42,6 +46,8 @@ Run each from the project folder with `uv run python -m scripts.<name> --help`.
 | `prepare_sentencing` | Export candidates, or build model rows from approved annotations |
 | `select_unreviewed` | Select unreviewed drafts for a preliminary run |
 | `train_sentencing` | Train and test the three models |
+| `finetune_sentencing` | Fine-tune PhoBERT, and score a saved model |
+| `run_colab` | Run the fine-tuning on a Google Colab session (`colab_job` runs there) |
 | `report_sentencing` | Compare provinces |
 | `check_province_leak` | Check whether text vectors reveal the province |
 | `sample_review` | Draw judgments for a hand check of the extractor |

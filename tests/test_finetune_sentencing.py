@@ -1,0 +1,183 @@
+import json
+from datetime import date
+
+import pytest
+
+from scripts import finetune_sentencing
+from scripts.finetune_sentencing import main, model_input
+from scripts.train_sentencing import Case
+
+DOCS_2023 = ["a", "b", "c", "d"]
+DOCS_2024 = ["e", "f"]
+DOCS_2025 = ["g", "h", "i"]
+
+
+def case(doc, article, text):
+    return Case(doc, date(2023, 1, 1), "P", "trộm", article, 12, text)
+
+
+def write_rows(path, docs):
+    """Invented rows; "i" has an offence no earlier case has."""
+    years = {doc: 2023 for doc in DOCS_2023}
+    years.update({doc: 2024 for doc in DOCS_2024})
+    years.update({doc: 2025 for doc in DOCS_2025})
+    rows = [
+        {
+            "doc_name": doc,
+            "issued_date": f"{years[doc]}-03-01",
+            "province": "P",
+            "offense": "other" if doc == "i" else "trộm",
+            "article": "BLHS2015:173.1",
+            "months": 6 + 3 * index,
+            "text": "a b " * (index + 1),
+            "reviewed": False,
+        }
+        for index, doc in enumerate(docs)
+    ]
+    path.write_text(
+        "\n".join(json.dumps(row, ensure_ascii=False) for row in rows),
+        encoding="utf-8",
+    )
+    return path
+
+
+@pytest.fixture
+def tiny_model(tmp_path, monkeypatch):
+    """A random one-layer encoder and a tokenizer, saved locally. No network."""
+    import torch
+    from transformers import PhobertTokenizer, RobertaConfig, RobertaModel
+
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    folder = tmp_path / "tiny"
+    folder.mkdir()
+    vocab, merges = folder / "source-vocab.txt", folder / "source-bpe.codes"
+    vocab.write_text("a 1\nb 1\n", encoding="utf-8")
+    merges.write_text("x y 1\n", encoding="utf-8")
+    tokenizer = PhobertTokenizer(str(vocab), str(merges))
+    tokenizer.save_pretrained(folder)
+    config = RobertaConfig(
+        vocab_size=len(tokenizer),
+        hidden_size=16,
+        num_hidden_layers=1,
+        num_attention_heads=2,
+        intermediate_size=32,
+        max_position_embeddings=258,
+        pad_token_id=tokenizer.pad_token_id,
+    )
+    RobertaModel(config, add_pooling_layer=False).save_pretrained(folder)
+    return folder
+
+
+def train(tmp_path, tiny_model):
+    rows = write_rows(tmp_path / "rows.jsonl", DOCS_2023 + DOCS_2024 + DOCS_2025)
+    output = tmp_path / "run"
+    main(
+        [
+            "train",
+            str(rows),
+            "--output-dir",
+            str(output),
+            "--model",
+            str(tiny_model),
+            "--word-segmented",
+        ]
+    )
+    return rows, output
+
+
+def read(output):
+    metrics = json.loads((output / "metrics.json").read_text(encoding="utf-8"))
+    residuals = [
+        json.loads(line)
+        for line in (output / "residuals.jsonl").read_text("utf-8").splitlines()
+    ]
+    return metrics, residuals
+
+
+def test_model_input_names_offence_and_clause():
+    assert (
+        model_input(case("a", "BLHS2015:249.1", "x")) == "Tội trộm. Điều 249 khoản 1. x"
+    )
+    assert model_input(case("a", "BLHS2015:249", "x")) == "Tội trộm. Điều 249. x"
+
+
+def test_train_never_fits_on_the_period_it_scores(tmp_path, tiny_model, monkeypatch):
+    calls = []
+    original = finetune_sentencing.fit
+
+    def spy(rows, *args, **kwargs):
+        calls.append([row.doc_name for row in rows])
+        return original(rows, *args, **kwargs)
+
+    monkeypatch.setattr(finetune_sentencing, "fit", spy)
+    _, output = train(tmp_path, tiny_model)
+    metrics, residuals = read(output)
+    settings = json.loads((output / "model/settings.json").read_text("utf-8"))
+
+    assert calls == [DOCS_2023, DOCS_2023 + DOCS_2024]
+    assert [row["doc_name"] for row in residuals] == DOCS_2025
+    assert set(residuals[0]["predictions"]) == {"median", "phobert_finetuned"}
+    maes = metrics["epoch_validation_mae"]
+    assert len(maes) == 5 and metrics["selected_epoch"] == maes.index(min(maes)) + 1
+    assert metrics["validation"]["defendants"] == 2
+    assert metrics["validation"]["metrics"]["phobert_finetuned"][
+        "mae_months"
+    ] == pytest.approx(min(maes))
+    assert settings["trained_before"] == "2025-01-01"
+    assert settings["epochs"] == metrics["selected_epoch"]
+    assert metrics["labels"] == "unreviewed"
+    assert metrics["train_defendants"] == 6 and metrics["test_defendants"] == 3
+    assert set(metrics["by_year"]) == {"2025"}
+    interval = metrics["mae_differences"]["phobert_finetuned_minus_median"]["ci95"]
+    assert metrics["beats_median"] == (interval[1] < 0)
+    unseen = residuals[2]
+    assert unseen["predictions"]["median"] == settings["fallback"]
+
+
+def test_a_saved_model_scores_the_same_after_reload(tmp_path, tiny_model):
+    rows, output = train(tmp_path, tiny_model)
+    again = tmp_path / "again"
+    main(
+        [
+            "evaluate",
+            str(output / "model"),
+            str(rows),
+            "--output-dir",
+            str(again),
+            "--word-segmented",
+        ]
+    )
+    _, first = read(output)
+    metrics, second = read(again)
+    assert [row["doc_name"] for row in second] == DOCS_2025
+    for before, after in zip(first, second, strict=True):
+        assert after["predictions"] == pytest.approx(before["predictions"], abs=1e-5)
+    assert metrics["trained_before"] == "2025-01-01"
+    assert metrics["training_labels"] == "unreviewed"
+    assert metrics["test_defendants"] == 3
+
+
+def test_evaluate_without_a_later_case_fails_clearly(tmp_path, tiny_model, capsys):
+    _, output = train(tmp_path, tiny_model)
+    older = write_rows(tmp_path / "older.jsonl", DOCS_2023)
+    with pytest.raises(SystemExit):
+        main(
+            [
+                "evaluate",
+                str(output / "model"),
+                str(older),
+                "--output-dir",
+                str(tmp_path / "none"),
+                "--word-segmented",
+            ]
+        )
+    assert "2025-01-01" in capsys.readouterr().err
+
+
+def test_existing_results_are_not_overwritten(tmp_path, tiny_model):
+    output = tmp_path / "run"
+    output.mkdir()
+    (output / "metrics.json").write_text("kept", encoding="utf-8")
+    with pytest.raises(SystemExit):
+        train(tmp_path, tiny_model)
+    assert (output / "metrics.json").read_text(encoding="utf-8") == "kept"

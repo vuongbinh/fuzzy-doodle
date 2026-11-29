@@ -30,6 +30,8 @@ def score(candidates, gold):
         if key in reviewed:
             raise ValueError(f"Duplicate gold judgment {key}")
         reviewed.add(key)
+        if row["expected_terms"] is None:
+            raise ValueError(f"Unreviewed gold judgment {key}")
         actual = term_counts(row["expected_terms"])
         found = suggested[key]
         true_positive += sum((actual & found).values())

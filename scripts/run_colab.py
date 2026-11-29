@@ -10,14 +10,18 @@ from pathlib import Path
 
 
 SESSION = "sentencing"
+COMMAND_LIMIT_SECONDS = 3 * 60 * 60
 REPO = Path(__file__).resolve().parents[1]
 STOP_HINT = f"A session may still be running. Stop it with: colab stop -s {SESSION}"
 
 
 def colab(*args: str) -> None:
-    """Run one command of Google's colab tool; raise if it fails."""
+    """Run one command of Google's colab tool; raise if it fails or hangs."""
+    # A new machine can take longer to connect than the tool's 10-second default.
+    environment = {**os.environ, "PYTHONIOENCODING": "utf-8", "REQUEST_TIMEOUT": "120"}
+    # The tool can hang after losing its connection; give up so the session stops.
     subprocess.run(
-        ["colab", *args], check=True, env={**os.environ, "PYTHONIOENCODING": "utf-8"}
+        ["colab", *args], check=True, env=environment, timeout=COMMAND_LIMIT_SECONDS
     )
 
 

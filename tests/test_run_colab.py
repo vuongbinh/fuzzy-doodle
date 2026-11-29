@@ -158,3 +158,18 @@ def test_results_are_split_into_parts_that_join_back(tmp_path):
     )
     with zipfile.ZipFile(io.BytesIO(joined)) as archive:
         assert archive.read("weights.bin") == bytes(range(256)) * 40
+
+
+def test_colab_commands_wait_for_slow_connections_and_cannot_hang(monkeypatch):
+    seen = {}
+
+    def run(command, **options):
+        seen.update(command=command, **options)
+
+    monkeypatch.setattr(run_colab.subprocess, "run", run)
+    run_colab.colab("sessions")
+    assert seen["command"] == ["colab", "sessions"]
+    assert seen["check"] is True
+    # The tool waits 10 seconds for its connection unless told otherwise.
+    assert seen["env"]["REQUEST_TIMEOUT"] == "120"
+    assert seen["timeout"] == 3 * 60 * 60

@@ -12,7 +12,10 @@ from pathlib import Path
 SESSION = "sentencing"
 COMMAND_LIMIT_SECONDS = 3 * 60 * 60
 REPO = Path(__file__).resolve().parents[1]
-STOP_HINT = f"A session may still be running. Stop it with: colab stop -s {SESSION}"
+
+
+def _stop_hint(session: str) -> str:
+    return f"A session may still be running. Stop it with: colab stop -s {session}"
 
 
 def colab(*args: str) -> None:
@@ -40,8 +43,7 @@ def build_bundle(
                 bundle.write(path, f"vncorenlp/{relative}")
 
 
-def _download_results(work: Path, output_dir: Path) -> None:
-    session = ("-s", SESSION)
+def _download_results(session: tuple, work: Path, output_dir: Path) -> None:
     count_file = work / "parts.txt"
     colab("download", *session, "/content/parts.txt", str(count_file))
     archive = work / "results.zip"
@@ -55,27 +57,36 @@ def _download_results(work: Path, output_dir: Path) -> None:
         results.extractall(output_dir)
 
 
-def run(input_path: Path, vncorenlp_dir: Path, output_dir: Path, gpu: str) -> None:
-    session = ("-s", SESSION)
+def run(
+    input_path: Path,
+    vncorenlp_dir: Path,
+    output_dir: Path,
+    gpu: str,
+    existing: str | None,
+) -> None:
+    """Use the `existing` session or start one; either way, stop it afterwards."""
+    name = existing or SESSION
+    session = ("-s", name)
     # The temporary folder holds judgment text and is removed afterwards.
     with tempfile.TemporaryDirectory() as temporary:
         work = Path(temporary)
         build_bundle(REPO, input_path, vncorenlp_dir, work / "job.zip")
-        try:
-            colab("new", *session, "--gpu", gpu)
-        except BaseException:
-            print(STOP_HINT)
-            raise
+        if existing is None:
+            try:
+                colab("new", *session, "--gpu", gpu)
+            except BaseException:
+                print(_stop_hint(name))
+                raise
         try:
             colab("upload", *session, str(work / "job.zip"), "/content/job.zip")
             script = str(REPO / "scripts/colab_job.py")
             colab("exec", *session, "-f", script, "--timeout", "1800")
-            _download_results(work, output_dir)
+            _download_results(session, work, output_dir)
         finally:
             try:
                 colab("stop", *session)
             except Exception:
-                print(STOP_HINT)
+                print(_stop_hint(name))
             try:
                 colab("usage")
             except Exception:
@@ -87,13 +98,17 @@ def main(argv=None):
     parser.add_argument("input", type=Path, help="Curated defendant JSONL")
     parser.add_argument("--vncorenlp-dir", required=True, type=Path)
     parser.add_argument("--output-dir", required=True, type=Path)
-    parser.add_argument("--gpu", default="L4", help="Colab GPU type")
+    machine = parser.add_mutually_exclusive_group()
+    machine.add_argument("--gpu", default="L4", help="Colab GPU type")
+    machine.add_argument(
+        "--session", help="Use a session you started; it is stopped afterwards"
+    )
     args = parser.parse_args(argv)
     if args.output_dir.exists() and any(args.output_dir.iterdir()):
         parser.error(f"{args.output_dir} is not empty")
     if not args.input.is_file() or not args.vncorenlp_dir.is_dir():
         parser.error("input file or VnCoreNLP folder not found")
-    run(args.input, args.vncorenlp_dir, args.output_dir, args.gpu)
+    run(args.input, args.vncorenlp_dir, args.output_dir, args.gpu, args.session)
     if not (args.output_dir / "metrics.json").exists():
         sys.exit(f"Training did not finish; see {args.output_dir / 'train.log'}")
 

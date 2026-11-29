@@ -173,3 +173,23 @@ def test_colab_commands_wait_for_slow_connections_and_cannot_hang(monkeypatch):
     # The tool waits 10 seconds for its connection unless told otherwise.
     assert seen["env"]["REQUEST_TIMEOUT"] == "120"
     assert seen["timeout"] == 3 * 60 * 60
+
+
+def test_a_session_the_owner_started_is_used_and_then_stopped(tmp_path, fake):
+    run_colab.main([*arguments(tmp_path), "--session", "mine"])
+    assert fake.names() == [
+        "upload",
+        "exec",
+        "download",
+        "download",
+        "download",
+        "stop",
+        "usage",
+    ]
+    assert all(call[1:3] == ("-s", "mine") for call in fake.calls[:-1])
+
+
+def test_the_stop_hint_names_the_session_in_use(tmp_path, fake, capsys):
+    fake.failures["stop"] = RuntimeError("offline")
+    run_colab.main([*arguments(tmp_path), "--session", "mine"])
+    assert "colab stop -s mine" in capsys.readouterr().out

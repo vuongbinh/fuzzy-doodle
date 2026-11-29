@@ -177,7 +177,9 @@ def structured_features(
     )
 
 
-def lightgbm_predictions(train_x, test_x, labels, model_path=None) -> np.ndarray:
+def lightgbm_predictions(
+    train_x, test_x, labels, model_path=None, floor=PREDICTION_FLOOR_MONTHS
+) -> np.ndarray:
     from lightgbm import LGBMRegressor
 
     # Small pilot datasets need smaller leaves so the same CLI can exercise model fitting.
@@ -196,7 +198,8 @@ def lightgbm_predictions(train_x, test_x, labels, model_path=None) -> np.ndarray
     model.fit(train_x, labels, categorical_feature=[0, 1])
     if model_path is not None:
         model.booster_.save_model(str(model_path))
-    return np.maximum(PREDICTION_FLOOR_MONTHS, model.booster_.predict(test_x))
+    predicted = model.booster_.predict(test_x)
+    return predicted if floor is None else np.maximum(floor, predicted)
 
 
 def word_segmenter(vncorenlp_dir: Path | None):
@@ -359,6 +362,16 @@ def error_metrics(residuals) -> dict:
             "within_12_months": float(np.mean(errors <= 12)),
         }
     return metrics
+
+
+def selection_score(residuals, model: str) -> float:
+    """Mean over offences of one model's error, so each offence weighs the same."""
+    offenses = defaultdict(list)
+    for row in residuals:
+        offenses[row["offense"]].append(row)
+    return float(
+        np.mean([_absolute_errors(rows, model).mean() for rows in offenses.values()])
+    )
 
 
 def judgment_interval(

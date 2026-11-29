@@ -1,0 +1,160 @@
+import io
+import zipfile
+
+import pytest
+
+from scripts import run_colab
+from scripts.colab_job import package
+
+
+def results_zip(names):
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        for name in names:
+            archive.writestr(name, name)
+    return buffer.getvalue()
+
+
+class FakeColab:
+    """Records commands; serves the results in two parts."""
+
+    def __init__(self):
+        self.calls = []
+        self.results = ["metrics.json", "train.log", "model/head.pt"]
+        self.failures = {}
+
+    def __call__(self, *args):
+        self.calls.append(args)
+        if args[0] in self.failures:
+            raise self.failures[args[0]]
+        if args[0] == "download":
+            remote, local = args[-2], args[-1]
+            data = results_zip(self.results)
+            if remote == "/content/parts.txt":
+                content = b"2"
+            elif remote.endswith(".000"):
+                content = data[:50]
+            else:
+                content = data[50:]
+            with open(local, "wb") as stream:
+                stream.write(content)
+
+    def names(self):
+        return [call[0] for call in self.calls]
+
+
+@pytest.fixture
+def fake(monkeypatch):
+    colab = FakeColab()
+    monkeypatch.setattr(run_colab, "colab", colab)
+    return colab
+
+
+def arguments(tmp_path):
+    (tmp_path / "vncorenlp").mkdir()
+    (tmp_path / "vncorenlp/model.bin").write_bytes(b"m")
+    (tmp_path / "rows.jsonl").write_text("{}", encoding="utf-8")
+    return [
+        str(tmp_path / "rows.jsonl"),
+        "--vncorenlp-dir",
+        str(tmp_path / "vncorenlp"),
+        "--output-dir",
+        str(tmp_path / "out"),
+    ]
+
+
+def test_bundle_holds_only_code_input_and_segmenter(tmp_path):
+    repo = tmp_path / "repo"
+    for name in (
+        "src/a.py",
+        "scripts/b.py",
+        "data/secret.jsonl",
+        ".git/config",
+        "src/__pycache__/a.pyc",
+        "scripts/notes.txt",
+    ):
+        (repo / name).parent.mkdir(parents=True, exist_ok=True)
+        (repo / name).write_text("x", encoding="utf-8")
+    arguments(tmp_path)
+    target = tmp_path / "job.zip"
+    run_colab.build_bundle(
+        repo, tmp_path / "rows.jsonl", tmp_path / "vncorenlp", target
+    )
+    with zipfile.ZipFile(target) as archive:
+        names = archive.namelist()
+    assert sorted(names) == [
+        "input.jsonl",
+        "scripts/b.py",
+        "src/a.py",
+        "vncorenlp/model.bin",
+    ]
+
+
+def test_a_good_run_brings_results_back_and_stops_the_session(tmp_path, fake):
+    run_colab.main(arguments(tmp_path))
+    assert fake.names() == [
+        "new",
+        "upload",
+        "exec",
+        "download",
+        "download",
+        "download",
+        "stop",
+        "usage",
+    ]
+    assert fake.calls[0] == ("new", "-s", "sentencing", "--gpu", "L4")
+    assert (tmp_path / "out/metrics.json").read_text() == "metrics.json"
+    assert (tmp_path / "out/model/head.pt").exists()
+
+
+@pytest.mark.parametrize("failure", [RuntimeError("boom"), KeyboardInterrupt()])
+def test_the_session_is_stopped_when_the_run_fails(tmp_path, fake, failure):
+    fake.failures["exec"] = failure
+    with pytest.raises(type(failure)):
+        run_colab.main(arguments(tmp_path))
+    assert "stop" in fake.names()
+
+
+def test_a_failed_stop_tells_the_owner_how_to_stop(tmp_path, fake, capsys):
+    fake.failures["stop"] = RuntimeError("offline")
+    run_colab.main(arguments(tmp_path))
+    assert "colab stop -s sentencing" in capsys.readouterr().out
+
+
+def test_an_interrupted_start_tells_the_owner_how_to_stop(tmp_path, fake, capsys):
+    fake.failures["new"] = KeyboardInterrupt()
+    with pytest.raises(KeyboardInterrupt):
+        run_colab.main(arguments(tmp_path))
+    assert "colab stop -s sentencing" in capsys.readouterr().out
+    assert fake.names() == ["new"]
+
+
+def test_a_failed_training_keeps_its_log_and_exits_nonzero(tmp_path, fake):
+    fake.results = ["train.log"]
+    with pytest.raises(SystemExit) as error:
+        run_colab.main(arguments(tmp_path))
+    assert error.value.code != 0
+    assert (tmp_path / "out/train.log").exists()
+    assert "stop" in fake.names()
+
+
+def test_a_non_empty_output_folder_is_refused_before_any_session(tmp_path, fake):
+    (tmp_path / "out").mkdir()
+    (tmp_path / "out/old.txt").write_text("kept", encoding="utf-8")
+    with pytest.raises(SystemExit):
+        run_colab.main(arguments(tmp_path))
+    assert fake.calls == []
+
+
+def test_results_are_split_into_parts_that_join_back(tmp_path):
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "weights.bin").write_bytes(bytes(range(256)) * 40)
+    package(out, tmp_path, part_bytes=100)
+    count = int((tmp_path / "parts.txt").read_text())
+    assert count > 1
+    joined = b"".join(
+        (tmp_path / f"results.zip.{index:03}").read_bytes() for index in range(count)
+    )
+    with zipfile.ZipFile(io.BytesIO(joined)) as archive:
+        assert archive.read("weights.bin") == bytes(range(256)) * 40

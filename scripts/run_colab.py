@@ -1,0 +1,98 @@
+"""Fine-tune on a temporary Colab session and bring the results back."""
+
+import argparse
+import os
+import subprocess
+import sys
+import tempfile
+import zipfile
+from pathlib import Path
+
+
+SESSION = "sentencing"
+REPO = Path(__file__).resolve().parents[1]
+STOP_HINT = f"A session may still be running. Stop it with: colab stop -s {SESSION}"
+
+
+def colab(*args: str) -> None:
+    """Run one command of Google's colab tool; raise if it fails."""
+    subprocess.run(
+        ["colab", *args], check=True, env={**os.environ, "PYTHONIOENCODING": "utf-8"}
+    )
+
+
+def build_bundle(
+    repo: Path, input_path: Path, vncorenlp_dir: Path, target: Path
+) -> None:
+    """Zip the code, the training file and the word segmenter, and nothing else."""
+    with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as bundle:
+        for folder in ("src", "scripts"):
+            for path in sorted((repo / folder).glob("*.py")):
+                bundle.write(path, f"{folder}/{path.name}")
+        bundle.write(input_path, "input.jsonl")
+        for path in sorted(vncorenlp_dir.rglob("*")):
+            if path.is_file():
+                relative = path.relative_to(vncorenlp_dir).as_posix()
+                bundle.write(path, f"vncorenlp/{relative}")
+
+
+def _download_results(work: Path, output_dir: Path) -> None:
+    session = ("-s", SESSION)
+    count_file = work / "parts.txt"
+    colab("download", *session, "/content/parts.txt", str(count_file))
+    archive = work / "results.zip"
+    with archive.open("wb") as joined:
+        for index in range(int(count_file.read_text())):
+            name = f"results.zip.{index:03}"
+            colab("download", *session, f"/content/{name}", str(work / name))
+            joined.write((work / name).read_bytes())
+    output_dir.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(archive) as results:
+        results.extractall(output_dir)
+
+
+def run(input_path: Path, vncorenlp_dir: Path, output_dir: Path, gpu: str) -> None:
+    session = ("-s", SESSION)
+    # The temporary folder holds judgment text and is removed afterwards.
+    with tempfile.TemporaryDirectory() as temporary:
+        work = Path(temporary)
+        build_bundle(REPO, input_path, vncorenlp_dir, work / "job.zip")
+        try:
+            colab("new", *session, "--gpu", gpu)
+        except BaseException:
+            print(STOP_HINT)
+            raise
+        try:
+            colab("upload", *session, str(work / "job.zip"), "/content/job.zip")
+            script = str(REPO / "scripts/colab_job.py")
+            colab("exec", *session, "-f", script, "--timeout", "1800")
+            _download_results(work, output_dir)
+        finally:
+            try:
+                colab("stop", *session)
+            except Exception:
+                print(STOP_HINT)
+            try:
+                colab("usage")
+            except Exception:
+                print("Could not read the compute unit balance.")
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("input", type=Path, help="Curated defendant JSONL")
+    parser.add_argument("--vncorenlp-dir", required=True, type=Path)
+    parser.add_argument("--output-dir", required=True, type=Path)
+    parser.add_argument("--gpu", default="L4", help="Colab GPU type")
+    args = parser.parse_args(argv)
+    if args.output_dir.exists() and any(args.output_dir.iterdir()):
+        parser.error(f"{args.output_dir} is not empty")
+    if not args.input.is_file() or not args.vncorenlp_dir.is_dir():
+        parser.error("input file or VnCoreNLP folder not found")
+    run(args.input, args.vncorenlp_dir, args.output_dir, args.gpu)
+    if not (args.output_dir / "metrics.json").exists():
+        sys.exit(f"Training did not finish; see {args.output_dir / 'train.log'}")
+
+
+if __name__ == "__main__":
+    main()

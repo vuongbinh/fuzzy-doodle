@@ -16,6 +16,7 @@ have not been reviewed.
 | [docs/sentencing-results.md](docs/sentencing-results.md) | Preliminary results, review and rerun commands (Vietnamese) |
 | [docs/sentencing-model-report.md](docs/sentencing-model-report.md) | Detailed scores of the first three models |
 | [docs/sentencing-finetune-results.md](docs/sentencing-finetune-results.md) | Fine-tuned PhoBERT: scores, saved model, commands |
+| [docs/sentencing-model-v2-results.md](docs/sentencing-model-v2-results.md) | More data and legal facts: locked test, hand checks |
 
 ## Setup
 
@@ -52,6 +53,10 @@ Run each from the project folder with `uv run python -m scripts.<name> --help`.
 | `check_province_leak` | Check whether text vectors reveal the province |
 | `sample_review` | Draw judgments for a hand check of the extractor |
 | `audit_sentencing_labels` | Score extracted terms against hand labels |
+| `split_recovered` | Split cases from unmapped courts into training and a locked test |
+| `facts_model` | Predict terms from extracted legal facts alone |
+| `compare_runs` | Judge a new model against the median and the current model |
+| `check_samples` | Draw cases to check by hand and score the checks |
 
 ## Development
 

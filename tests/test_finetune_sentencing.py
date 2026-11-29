@@ -6,6 +6,7 @@ import pytest
 from scripts import finetune_sentencing
 from scripts.finetune_sentencing import main, model_input
 from scripts.train_sentencing import Case
+from src.sentencing_features import FEATURE_NAMES
 
 DOCS_2023 = ["a", "b", "c", "d"]
 DOCS_2024 = ["e", "f"]
@@ -68,7 +69,7 @@ def tiny_model(tmp_path, monkeypatch):
     return folder
 
 
-def train(tmp_path, tiny_model):
+def train(tmp_path, tiny_model, *flags):
     rows = write_rows(tmp_path / "rows.jsonl", DOCS_2023 + DOCS_2024 + DOCS_2025)
     output = tmp_path / "run"
     main(
@@ -80,6 +81,7 @@ def train(tmp_path, tiny_model):
             "--model",
             str(tiny_model),
             "--word-segmented",
+            *flags,
         ]
     )
     return rows, output
@@ -117,12 +119,13 @@ def test_train_never_fits_on_the_period_it_scores(tmp_path, tiny_model, monkeypa
     assert calls == [DOCS_2023, DOCS_2023 + DOCS_2024]
     assert [row["doc_name"] for row in residuals] == DOCS_2025
     assert set(residuals[0]["predictions"]) == {"median", "phobert_finetuned"}
-    maes = metrics["epoch_validation_mae"]
-    assert len(maes) == 5 and metrics["selected_epoch"] == maes.index(min(maes)) + 1
+    scores = metrics["epoch_validation_scores"]
+    assert 3 <= len(scores) <= 12
+    assert metrics["selected_epoch"] == scores.index(min(scores)) + 1
     assert metrics["validation"]["defendants"] == 2
-    assert metrics["validation"]["metrics"]["phobert_finetuned"][
-        "mae_months"
-    ] == pytest.approx(min(maes))
+    assert metrics["validation"]["selection_score"] == pytest.approx(min(scores))
+    assert metrics["validation"]["by_offense"]["trộm"]["test_defendants"] == 2
+    assert settings["facts"] is None
     assert settings["trained_before"] == "2025-01-01"
     assert settings["epochs"] == metrics["selected_epoch"]
     assert metrics["labels"] == "unreviewed"
@@ -195,3 +198,71 @@ def test_bfloat16_is_used_only_where_the_gpu_supports_it(
     monkeypatch.setattr(torch.cuda, "is_bf16_supported", lambda: supported)
     precision = finetune_sentencing._precision(device)
     assert isinstance(precision, torch.autocast) is reduced
+
+
+def evaluate_again(tmp_path, rows, output):
+    again = tmp_path / "again"
+    main(
+        [
+            "evaluate",
+            str(output / "model"),
+            str(rows),
+            "--output-dir",
+            str(again),
+            "--word-segmented",
+        ]
+    )
+    return read(again)[1]
+
+
+def predictions(residuals):
+    return [row["predictions"]["phobert_finetuned"] for row in residuals]
+
+
+def test_training_stops_after_two_epochs_without_improvement(
+    tmp_path, tiny_model, monkeypatch
+):
+    scores = iter([5, 4, 4.5, 4.6, 3])
+    monkeypatch.setattr(
+        finetune_sentencing, "selection_score", lambda *args: next(scores)
+    )
+    _, output = train(tmp_path, tiny_model)
+    metrics, _ = read(output)
+    assert metrics["epoch_validation_scores"] == [5, 4, 4.5, 4.6]
+    assert metrics["selected_epoch"] == 2
+    assert metrics["settings"]["epochs"] == 2
+
+
+def test_a_model_with_facts_scores_the_same_after_reload(tmp_path, tiny_model):
+    rows, output = train(tmp_path, tiny_model, "--facts")
+    settings = json.loads((output / "model/settings.json").read_text("utf-8"))
+    assert settings["facts"]["names"] == list(FEATURE_NAMES)
+    assert len(settings["facts"]["mean"]) == len(FEATURE_NAMES)
+    assert min(settings["facts"]["std"]) > 0
+    assert (output / "model/facts.pt").exists()
+    _, first = read(output)
+    again = evaluate_again(tmp_path, rows, output)
+    assert predictions(again) == pytest.approx(predictions(first), abs=1e-5)
+
+
+def test_facts_reach_the_prediction(tmp_path, tiny_model, monkeypatch):
+    rows, output = train(tmp_path, tiny_model, "--facts")
+    _, first = read(output)
+    monkeypatch.setattr(
+        finetune_sentencing,
+        "feature_vector",
+        lambda text: [100.0] * len(FEATURE_NAMES),
+    )
+    changed = evaluate_again(tmp_path, rows, output)
+    assert predictions(changed) != pytest.approx(predictions(first), abs=1e-5)
+
+
+def test_a_model_saved_without_facts_settings_still_loads(tmp_path, tiny_model):
+    rows, output = train(tmp_path, tiny_model)
+    _, first = read(output)
+    path = output / "model/settings.json"
+    settings = json.loads(path.read_text("utf-8"))
+    del settings["facts"]
+    path.write_text(json.dumps(settings, ensure_ascii=False), encoding="utf-8")
+    again = evaluate_again(tmp_path, rows, output)
+    assert predictions(again) == pytest.approx(predictions(first), abs=1e-5)

@@ -216,3 +216,28 @@ def test_an_interrupted_stop_still_tells_the_owner_how_to_stop(tmp_path, fake, c
     with pytest.raises(KeyboardInterrupt):
         run_colab.main(arguments(tmp_path))
     assert "colab stop -s sentencing" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("flag", [True, False])
+def test_the_facts_flag_reaches_the_machine(tmp_path, fake, flag):
+    extra = ["--facts"] if flag else []
+    run_colab.main([*arguments(tmp_path), *extra])
+    (exec_call,) = [call for call in fake.calls if call[0] == "exec"]
+    if flag:
+        assert exec_call[-2:] == ("--env", "TRAIN_FLAGS=--facts")
+    else:
+        assert "--env" not in exec_call
+
+
+def test_the_machine_passes_the_training_flags_on(tmp_path, monkeypatch):
+    with zipfile.ZipFile(tmp_path / "job.zip", "w") as bundle:
+        bundle.writestr("input.jsonl", "{}")
+    commands = []
+    monkeypatch.setattr(colab_job, "ROOT", tmp_path)
+    monkeypatch.setattr(colab_job.shutil, "which", lambda name: name)
+    monkeypatch.setattr(
+        colab_job, "stream", lambda command, *args, **kwargs: commands.append(command)
+    )
+    monkeypatch.setenv("TRAIN_FLAGS", "--facts")
+    colab_job.main()
+    assert commands[-1][-1] == "--facts"

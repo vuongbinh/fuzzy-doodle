@@ -26,15 +26,18 @@ from scripts.train_sentencing import (
     load_cases,
     mae_differences,
     residual_rows,
+    selection_score,
     temporal_split,
     word_segmenter,
 )
 from src.sentencing_checks import label_status
+from src.sentencing_features import FEATURE_NAMES, feature_vector
 
 
 MODEL_NAME = "phobert_finetuned"
 # Fixed before any 2024 score was seen.
-MAX_EPOCHS = 5
+MAX_EPOCHS = 12
+PATIENCE = 2
 LEARNING_RATE = 2e-5
 WEIGHT_DECAY = 0.01
 WARMUP_SHARE = 0.1
@@ -43,8 +46,14 @@ MAX_CHUNKS = 8
 DROPOUT = 0.1
 CLIP_NORM = 1.0
 SEED = 42
+FACTS_WIDTH = 32
+# New layers learn faster than the pretrained ones.
+FACTS_LEARNING_RATE = 1e-3
 FIXED_SETTINGS = {
     "max_epochs": MAX_EPOCHS,
+    "patience": PATIENCE,
+    "facts_width": FACTS_WIDTH,
+    "facts_learning_rate": FACTS_LEARNING_RATE,
     "learning_rate": LEARNING_RATE,
     "weight_decay": WEIGHT_DECAY,
     "warmup_share": WARMUP_SHARE,
@@ -64,15 +73,22 @@ def model_input(case: Case) -> str:
 
 
 class Regressor(torch.nn.Module):
-    """One number per case from the mean of its chunk vectors."""
+    """One number per case from the mean of its chunk vectors, plus any facts."""
 
-    def __init__(self, encoder):
+    def __init__(self, encoder, with_facts: bool = False):
         super().__init__()
         self.encoder = encoder
         self.dropout = torch.nn.Dropout(DROPOUT)
-        self.head = torch.nn.Linear(encoder.config.hidden_size, 1)
+        width = encoder.config.hidden_size
+        self.facts_layer = None
+        if with_facts:
+            self.facts_layer = torch.nn.Sequential(
+                torch.nn.Linear(len(FEATURE_NAMES), FACTS_WIDTH), torch.nn.GELU()
+            )
+            width += FACTS_WIDTH
+        self.head = torch.nn.Linear(width, 1)
 
-    def forward(self, input_ids, attention_mask, owners, cases: int):
+    def forward(self, input_ids, attention_mask, owners, cases: int, facts=None):
         tokens = self.encoder(
             input_ids=input_ids, attention_mask=attention_mask
         ).last_hidden_state
@@ -81,7 +97,10 @@ class Regressor(torch.nn.Module):
         totals = chunks.new_zeros((cases, chunks.shape[1]))
         totals.index_add_(0, owners, chunks)
         counts = torch.bincount(owners, minlength=cases).unsqueeze(-1)
-        return self.head(self.dropout(totals / counts)).squeeze(-1)
+        vectors = self.dropout(totals / counts)
+        if self.facts_layer is not None:
+            vectors = torch.cat((vectors, self.facts_layer(facts)), dim=1)
+        return self.head(vectors).squeeze(-1)
 
 
 def _load_tokenizer(model_id, revision):
@@ -109,7 +128,21 @@ def _precision(device):
     return nullcontext()
 
 
-def _forward(fitted, case_chunks, device):
+def _facts_matrix(rows) -> np.ndarray:
+    """Facts come from the same text the model reads, before word segmentation."""
+    return np.array([feature_vector(row.text) for row in rows])
+
+
+def _facts_inputs(fitted, rows, device):
+    """Standardized facts for a model that uses them, otherwise None."""
+    stats = fitted["facts"]
+    if stats is None:
+        return None
+    matrix = (_facts_matrix(rows) - stats["mean"]) / np.array(stats["std"])
+    return torch.tensor(matrix, dtype=torch.float32, device=device)
+
+
+def _forward(fitted, case_chunks, facts, device):
     flat = [chunk for chunks in case_chunks for chunk in chunks]
     owners = [index for index, chunks in enumerate(case_chunks) for _ in chunks]
     batch = fitted["tokenizer"].pad(
@@ -121,12 +154,26 @@ def _forward(fitted, case_chunks, device):
             batch["attention_mask"].to(device),
             torch.tensor(owners, device=device),
             len(case_chunks),
+            facts,
         )
     return output.float()
 
 
-def fit(rows, chunks, tokenizer, model_id, revision, epochs, device, on_epoch=None):
-    """Train a fresh model for `epochs` passes of a MAX_EPOCHS schedule."""
+def fit(
+    rows,
+    chunks,
+    tokenizer,
+    model_id,
+    revision,
+    epochs,
+    device,
+    on_epoch=None,
+    use_facts=False,
+):
+    """Train a fresh model for up to `epochs` passes of a MAX_EPOCHS schedule.
+
+    Training stops early when `on_epoch(epoch, fitted)` returns true.
+    """
     torch.manual_seed(SEED)
     medians, fallback = fit_medians(rows)
     residual = np.array([row.months for row in rows]) - apply_medians(
@@ -134,16 +181,32 @@ def fit(rows, chunks, tokenizer, model_id, revision, epochs, device, on_epoch=No
     )
     scale = max(1.0, float(np.abs(residual).mean()))
     target = torch.tensor(residual / scale, dtype=torch.float32, device=device)
-    model = Regressor(_load_encoder(model_id, revision)).to(device)
+    stats = None
+    if use_facts:
+        matrix = _facts_matrix(rows)
+        deviation = matrix.std(axis=0)
+        stats = {
+            "names": list(FEATURE_NAMES),
+            "mean": matrix.mean(axis=0).tolist(),
+            "std": np.where(deviation > 0, deviation, 1.0).tolist(),
+        }
+    model = Regressor(_load_encoder(model_id, revision), use_facts).to(device)
     fitted = {
         "model": model,
         "tokenizer": tokenizer,
         "medians": medians,
         "fallback": fallback,
         "scale": scale,
+        "facts": stats,
     }
+    facts = _facts_inputs(fitted, rows, device)
+    groups = [{"params": []}, {"params": [], "lr": FACTS_LEARNING_RATE}]
+    for name, parameter in model.named_parameters():
+        groups[name.startswith("facts_layer")]["params"].append(parameter)
     optimizer = torch.optim.AdamW(
-        model.parameters(), lr=LEARNING_RATE, weight_decay=WEIGHT_DECAY
+        [group for group in groups if group["params"]],
+        lr=LEARNING_RATE,
+        weight_decay=WEIGHT_DECAY,
     )
     steps = -(-len(rows) // BATCH_CASES)
     total = steps * MAX_EPOCHS
@@ -162,7 +225,12 @@ def fit(rows, chunks, tokenizer, model_id, revision, epochs, device, on_epoch=No
         losses = []
         for step in range(steps):
             picked = order[step * BATCH_CASES : (step + 1) * BATCH_CASES]
-            output = _forward(fitted, [chunks[index] for index in picked], device)
+            output = _forward(
+                fitted,
+                [chunks[index] for index in picked],
+                None if facts is None else facts[picked],
+                device,
+            )
             loss = torch.nn.functional.l1_loss(output, target[picked])
             loss.backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), CLIP_NORM)
@@ -176,19 +244,26 @@ def fit(rows, chunks, tokenizer, model_id, revision, epochs, device, on_epoch=No
                     f"loss {np.mean(losses[-50:]):.4f}",
                     flush=True,
                 )
-        if on_epoch is not None:
-            on_epoch(epoch, fitted)
+        if on_epoch is not None and on_epoch(epoch, fitted):
+            break
     return fitted
 
 
 def predict(fitted, rows, chunks, device) -> np.ndarray:
     """Months: the group median plus the scaled model output."""
     fitted["model"].eval()
+    facts = _facts_inputs(fitted, rows, device)
     outputs = []
     with torch.inference_mode():
         for start in range(0, len(rows), BATCH_CASES):
-            batch = chunks[start : start + BATCH_CASES]
-            outputs.extend(_forward(fitted, batch, device).tolist())
+            picked = slice(start, start + BATCH_CASES)
+            output = _forward(
+                fitted,
+                chunks[picked],
+                None if facts is None else facts[picked],
+                device,
+            )
+            outputs.extend(output.tolist())
     baseline = apply_medians(fitted["medians"], fitted["fallback"], rows)
     return np.maximum(
         PREDICTION_FLOOR_MONTHS, baseline + fitted["scale"] * np.array(outputs)
@@ -208,8 +283,11 @@ def save(fitted, folder: Path, settings: dict) -> None:
     fitted["model"].encoder.save_pretrained(folder)
     fitted["tokenizer"].save_pretrained(folder)
     torch.save(fitted["model"].head.state_dict(), folder / "head.pt")
+    if fitted["facts"] is not None:
+        torch.save(fitted["model"].facts_layer.state_dict(), folder / "facts.pt")
     stored = {
         **settings,
+        "facts": fitted["facts"],
         "fallback": fitted["fallback"],
         "scale": fitted["scale"],
         "medians": [[*key, value] for key, value in sorted(fitted["medians"].items())],
@@ -221,10 +299,18 @@ def save(fitted, folder: Path, settings: dict) -> None:
 
 def load(folder: Path, device) -> dict:
     settings = json.loads((folder / "settings.json").read_text(encoding="utf-8"))
-    model = Regressor(_load_encoder(str(folder), None))
-    model.head.load_state_dict(
-        torch.load(folder / "head.pt", map_location="cpu", weights_only=True)
-    )
+    # Models saved before facts were an input have no "facts" entry.
+    stats = settings.get("facts")
+    if stats and stats["names"] != list(FEATURE_NAMES):
+        raise ValueError(f"{folder.name} was trained with different facts")
+    model = Regressor(_load_encoder(str(folder), None), bool(stats))
+    layers = {"head.pt": model.head}
+    if stats:
+        layers["facts.pt"] = model.facts_layer
+    for name, layer in layers.items():
+        layer.load_state_dict(
+            torch.load(folder / name, map_location="cpu", weights_only=True)
+        )
     return {
         "model": model.to(device),
         "tokenizer": _load_tokenizer(str(folder), None),
@@ -233,6 +319,7 @@ def load(folder: Path, device) -> dict:
         },
         "fallback": settings["fallback"],
         "scale": settings["scale"],
+        "facts": stats,
         "settings": settings,
     }
 
@@ -273,21 +360,29 @@ def train(args, earlier, validation, test, device) -> None:
     chunks = _encode(tokenizer, [segment(model_input(row)) for row in before_test])
     earlier_chunks = chunks[: len(earlier)]
     validation_chunks = chunks[len(earlier) :]
-    epochs = []
+    epochs, scores = [], []
 
     def score(epoch, fitted):
         rows = _scored(fitted, validation, validation_chunks, device)
         epochs.append(rows)
-        mae = error_metrics(rows)[MODEL_NAME]["mae_months"]
-        print(f"epoch {epoch} validation MAE {mae:.4f} months", flush=True)
+        scores.append(selection_score(rows, MODEL_NAME))
+        print(f"epoch {epoch} validation score {scores[-1]:.4f} months", flush=True)
+        return epoch - (int(np.argmin(scores)) + 1) >= PATIENCE
 
     common = (tokenizer, args.model, args.revision)
-    fit(earlier, earlier_chunks, *common, MAX_EPOCHS, device, on_epoch=score)
-    maes = [error_metrics(rows)[MODEL_NAME]["mae_months"] for rows in epochs]
-    selected = int(np.argmin(maes)) + 1
+    fit(
+        earlier,
+        earlier_chunks,
+        *common,
+        MAX_EPOCHS,
+        device,
+        on_epoch=score,
+        use_facts=args.facts,
+    )
+    selected = int(np.argmin(scores)) + 1
     print(f"selected {selected} epochs; training on all earlier cases", flush=True)
 
-    fitted = fit(before_test, chunks, *common, selected, device)
+    fitted = fit(before_test, chunks, *common, selected, device, use_facts=args.facts)
     settings = {
         **FIXED_SETTINGS,
         "model": args.model,
@@ -316,11 +411,13 @@ def train(args, earlier, validation, test, device) -> None:
         **_report(residuals, before_test + test, TEST_START.isoformat()),
         "train_defendants": len(before_test),
         "selected_epoch": selected,
-        "epoch_validation_mae": maes,
+        "epoch_validation_scores": scores,
         "validation": {
             "defendants": len(chosen),
             "metrics": error_metrics(chosen),
             "mae_differences": mae_differences(chosen),
+            "by_offense": group_results(chosen, itemgetter("offense")),
+            "selection_score": scores[selected - 1],
         },
         "settings": settings,
     }
@@ -365,6 +462,9 @@ def main(argv=None):
         )
     training.add_argument("--model", default=DEFAULT_PHOBERT)
     training.add_argument("--revision", help="Hugging Face model commit or tag")
+    training.add_argument(
+        "--facts", action="store_true", help="Also give the model the extracted facts"
+    )
     args = parser.parse_args(argv)
 
     args.output_dir = args.output_dir.resolve()

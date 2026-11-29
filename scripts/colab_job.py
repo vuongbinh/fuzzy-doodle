@@ -3,6 +3,7 @@
 Keep this file ASCII: the colab tool reads it with the local default encoding.
 """
 
+import os
 import shutil
 import subprocess
 import sys
@@ -68,6 +69,8 @@ def main():
             command = [sys.executable, "-u", "-m", "scripts.finetune_sentencing"]
             command += ["train", "input.jsonl", "--output-dir", str(out)]
             command += ["--vncorenlp-dir", "vncorenlp"]
+            # The runner passes options such as --facts through this variable.
+            command += os.environ.get("TRAIN_FLAGS", "").split()
             stream(command, log, cwd=job)
     finally:
         package(out, ROOT)

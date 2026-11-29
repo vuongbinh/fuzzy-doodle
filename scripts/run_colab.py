@@ -63,6 +63,7 @@ def run(
     output_dir: Path,
     gpu: str,
     existing: str | None,
+    facts: bool,
 ) -> None:
     """Use the `existing` session or start one; either way, stop it afterwards."""
     name = existing or SESSION
@@ -80,7 +81,8 @@ def run(
         try:
             colab("upload", *session, str(work / "job.zip"), "/content/job.zip")
             script = str(REPO / "scripts/colab_job.py")
-            colab("exec", *session, "-f", script, "--timeout", "1800")
+            flags = ["--env", "TRAIN_FLAGS=--facts"] if facts else []
+            colab("exec", *session, "-f", script, "--timeout", "1800", *flags)
             _download_results(session, work, output_dir)
         finally:
             try:
@@ -106,12 +108,22 @@ def main(argv=None):
     machine.add_argument(
         "--session", help="Use a session you started; it is stopped afterwards"
     )
+    parser.add_argument(
+        "--facts", action="store_true", help="Train with the extracted facts"
+    )
     args = parser.parse_args(argv)
     if args.output_dir.exists() and any(args.output_dir.iterdir()):
         parser.error(f"{args.output_dir} is not empty")
     if not args.input.is_file() or not args.vncorenlp_dir.is_dir():
         parser.error("input file or VnCoreNLP folder not found")
-    run(args.input, args.vncorenlp_dir, args.output_dir, args.gpu, args.session)
+    run(
+        args.input,
+        args.vncorenlp_dir,
+        args.output_dir,
+        args.gpu,
+        args.session,
+        args.facts,
+    )
     if not (args.output_dir / "metrics.json").exists():
         sys.exit(f"Training did not finish; see {args.output_dir / 'train.log'}")
 

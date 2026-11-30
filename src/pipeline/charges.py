@@ -31,8 +31,8 @@ _GROUP_WORDS = {
 # Articles of the 2015 Code that define offences; others are general provisions.
 _OFFENCE_ARTICLES = (108, 425)
 _CHARGED = re.compile(r"truy\s+tố", re.IGNORECASE)
-# Java syntax: a full stop, then a word that starts with a capital letter.
-_SENTENCE_END = r"(?U)\.(?=\s+\p{Lu})"
+# Java syntax: between a full stop and a word that starts with a capital letter.
+_SENTENCE_BREAK = r"(?U)(?<=\.)(?=\s+\p{Lu})"
 _PROVISION = re.compile(
     r"((?:khoản\s+\d{1,2}\s*(?:,\s*|và\s+)?)*)điều\s+(\d{3})(?!\d)", re.IGNORECASE
 )
@@ -43,7 +43,8 @@ _QUOTED = re.compile(
     r"""\btội\s*:?\s*[“"‘']\s*([^“”"‘'’.;]{4,120}?)\s*[”"’'“]""", re.IGNORECASE
 )
 _COMBINED = re.compile(r"\btổng\s+hợp\s+hình\s+phạt\b", re.IGNORECASE)
-_BEFORE, _AFTER = 300, 600
+# How much of a long sentence is read around its first mention of a charge.
+_BEFORE, _AFTER = 300, 2000
 
 
 def _flat(text: Column) -> Column:
@@ -93,36 +94,24 @@ def _passages(judgments: DataFrame) -> DataFrame:
         ),
         0,
     )["start"]
-    found = judgments.withColumn(
-        "before",
-        F.substring(
-            F.col("markdown"),
-            F.lit(1),
-            F.coalesce(reasoning, "ruling_start", F.length("markdown")),
-        ),
-    ).withColumns(
-        {
-            "mentions": matches(F.col("before"), java_pattern(_CHARGED)),
-            "ends": matches(F.col("before"), _SENTENCE_END),
-        }
+    before = F.substring(
+        F.col("markdown"),
+        F.lit(1),
+        F.coalesce(reasoning, "ruling_start", F.length("markdown")),
     )
+    charged = java_pattern(_CHARGED)
 
-    def passage(mention: Column) -> Column:
-        earlier = F.filter("ends", lambda e: e["end"] <= mention["start"])
-        later = F.filter("ends", lambda e: e["start"] >= mention["end"])
-        start = F.greatest(
-            F.coalesce(F.try_element_at(earlier, F.lit(-1))["end"], F.lit(0)),
-            mention["start"] - _BEFORE,
-        )
-        stop = F.least(
-            F.coalesce(F.get(later, 0)["start"], F.length("before")),
-            mention["start"] + _AFTER,
-        )
-        return F.substring(F.col("before"), start + 1, stop - start)
+    def passage(sentence: Column) -> Column:
+        mention = F.regexp_instr(sentence, F.lit(charged)) - 1
+        first = F.greatest(mention - _BEFORE, F.lit(0))
+        return F.substring(sentence, first + 1, F.lit(_BEFORE + _AFTER))
 
-    return found.select(
+    mentioning = F.filter(
+        F.split(before, _SENTENCE_BREAK, -1), lambda sentence: sentence.rlike(charged)
+    )
+    return judgments.select(
         "doc_name",
-        F.posexplode(F.transform("mentions", passage)).alias("p", "passage"),
+        F.posexplode(F.transform(mentioning, passage)).alias("p", "passage"),
     ).withColumns(
         {
             "flat": _flat(F.col("passage")),

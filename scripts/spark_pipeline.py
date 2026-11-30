@@ -17,6 +17,8 @@ PROBE_BYTES = 200 * 1024 * 1024
 COHORT_SIZE = 225_511
 # A few damaged judgments cannot be composed by the table; more means a new fault.
 NOT_NFC_ALLOWED = 10
+# Judgments used to compare the rules; never part of the hand-label sample.
+DEV_SIZE = 5000
 # The code that decides the saved cohort.
 COHORT_CODE = [
     REPO / "src/pipeline" / name for name in ("compose.py", "corpus.py", "source.py")
@@ -91,6 +93,84 @@ def load_cohort(spark, args):
     )
 
 
+def _tally(frame, column) -> dict:
+    counted = frame.groupBy(column.alias("value")).count().collect()
+    return {str(row.value): row["count"] for row in sorted(counted, key=str)}
+
+
+def run_task(args) -> None:
+    """Build every defendant row and the files made from them."""
+    from pyspark.sql import functions as F
+
+    from scripts.prepare_sentencing import write_jsonl
+    from src.pipeline import corpus, parity, rows
+    from src.pipeline.session import spark_session
+
+    spark = spark_session()
+    raw, judgments = load_cohort(spark, args)
+    counts = corpus.cohort_counts(raw)
+    not_nfc = corpus.count_not_nfc(judgments)
+    code = [
+        *sorted((REPO / "src/pipeline").glob("*.py")),
+        *sorted((REPO / "src").glob("sentencing_*.py")),
+        REPO / "scripts/map_sentencing_courts.py",
+        REPO / "scripts/select_unreviewed.py",
+    ]
+    saved = {}
+
+    def save(name, frame):
+        saved[name] = stage(spark, args.work, name, code, lambda: frame)
+        return saved[name]
+
+    kept, left = rows.assemble(spark, judgments, save)
+    kept.coalesce(8).write.mode("overwrite").parquet(str(args.out / "rows"))
+    write_jsonl(args.out / "model.jsonl", rows.model_rows(kept))
+    development = parity.dev_sample(judgments, DEV_SIZE).select("doc_name")
+    samples, predicted = rows.label_sample(judgments, kept, left, development)
+    write_jsonl(args.out / "labels-sample.jsonl", samples)
+    write_jsonl(args.out / "labels-predicted.jsonl", predicted)
+    defendants = kept.count()
+    read = saved["texts"].count()
+    left_defendants = left.where(F.col("number").isNotNull()).count()
+    reasons = _tally(left, F.col("reason"))
+    names_left = reasons.get("name_left", 0)
+    ok = (
+        counts["kept"] == COHORT_SIZE
+        and not_nfc <= NOT_NFC_ALLOWED
+        and not names_left
+        and defendants + left_defendants == read
+    )
+    prison = kept.where(F.col("sentence_type") == "prison")
+    write_report(
+        args.out,
+        {
+            "ok": ok,
+            "cohort": counts,
+            "not_nfc": not_nfc,
+            "judgments": judgments.count(),
+            "defendants_read": read,
+            "names_left": names_left,
+            "kept": {
+                "defendants": defendants,
+                "judgments": kept.select("doc_name").distinct().count(),
+                "group": _tally(kept, F.col("group")),
+                "year": _tally(kept, F.year("issued_date")),
+                "split": _tally(kept, F.col("split")),
+                "sentence_type": _tally(kept, F.col("sentence_type")),
+                "province": _tally(kept, F.col("province")),
+                "group_sentence_type": _tally(
+                    kept, F.concat_ws(" ", "group", "sentence_type")
+                ),
+                "prison_group_province": _tally(
+                    prison, F.concat_ws(" | ", "group", "province")
+                ),
+            },
+            "left_out_defendants": left_defendants,
+            "left_out": reasons,
+        },
+    )
+
+
 def parity_task(args) -> None:
     """Run the ported rules on the development sample beside the Python rules."""
     from pyspark.sql import functions as F
@@ -120,7 +200,7 @@ def parity_task(args) -> None:
         args.work,
         "dev-sample",
         [*COHORT_CODE, REPO / "src/pipeline/parity.py"],
-        lambda: parity.dev_sample(judgments),
+        lambda: parity.dev_sample(judgments, DEV_SIZE),
     )
     found = sections(sample).persist()
     rows = timed("sections", found.collect)
@@ -182,7 +262,7 @@ def parity_task(args) -> None:
     )
 
 
-TASKS = {"probe": probe, "test": run_tests, "parity": parity_task}
+TASKS = {"probe": probe, "test": run_tests, "parity": parity_task, "run": run_task}
 
 
 def main(argv=None):

@@ -11,11 +11,10 @@ from src.sentencing_extract import extract, ruling_section
 from src.sentencing_facts import prefill_facts
 
 
-DEV_SIZE = 5000
 TARGETS = {"sections": 0.99, "terms": 0.98, "text": 0.95}
 
 
-def dev_sample(judgments: DataFrame, size: int = DEV_SIZE) -> DataFrame:
+def dev_sample(judgments: DataFrame, size: int) -> DataFrame:
     """A fixed sample: the smallest hashes of the judgment ID."""
     return judgments.orderBy(F.sha2("doc_name", 256), "doc_name").limit(size)
 

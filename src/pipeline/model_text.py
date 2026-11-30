@@ -99,6 +99,13 @@ def _longer_first(left: Column, right: Column) -> Column:
     )
 
 
+def names_any(text: Column, names: Column) -> Column:
+    """Whether the text still holds any of the names as whole words."""
+    named = F.filter(names, lambda name: _strip(name) != "")
+    found = F.exists(named, lambda name: F.rlike(text, _hide(_name_pattern(name))))
+    return F.coalesce(found, F.lit(False))
+
+
 def _hide_places(text: Column, places: Column) -> Column:
     """Hide every place in one pass, preferring the longer name."""
     named = F.filter(places, lambda place: _strip(place) != "")

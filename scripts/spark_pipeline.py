@@ -15,6 +15,12 @@ REPO = Path(__file__).resolve().parents[1]
 PROBE_BYTES = 200 * 1024 * 1024
 # Dated criminal first-instance judgments with text in the pinned corpus.
 COHORT_SIZE = 225_511
+# A few damaged judgments cannot be composed by the table; more means a new fault.
+NOT_NFC_ALLOWED = 10
+# The code that decides the saved cohort.
+COHORT_CODE = [
+    REPO / "src/pipeline" / name for name in ("compose.py", "corpus.py", "source.py")
+]
 
 
 def write_report(out: Path, report: dict) -> None:
@@ -80,8 +86,9 @@ def load_cohort(spark, args):
     from src.pipeline import corpus, source
 
     raw = corpus.read(spark, source.fetch(args.source))
-    code = [REPO / "src/pipeline/corpus.py", REPO / "src/pipeline/source.py"]
-    return raw, stage(spark, args.work, "cohort", code, lambda: corpus.cohort(raw))
+    return raw, stage(
+        spark, args.work, "cohort", COHORT_CODE, lambda: corpus.cohort(raw)
+    )
 
 
 def parity_task(args) -> None:
@@ -112,7 +119,7 @@ def parity_task(args) -> None:
         spark,
         args.work,
         "dev-sample",
-        [REPO / "src/pipeline/corpus.py", REPO / "src/pipeline/parity.py"],
+        [*COHORT_CODE, REPO / "src/pipeline/parity.py"],
         lambda: parity.dev_sample(judgments),
     )
     found = sections(sample).persist()
@@ -158,7 +165,11 @@ def parity_task(args) -> None:
             for row in rows
         ]
     )
-    ok = counts["kept"] == COHORT_SIZE and not not_nfc and result["passed"]
+    ok = (
+        counts["kept"] == COHORT_SIZE
+        and not_nfc <= NOT_NFC_ALLOWED
+        and result["passed"]
+    )
     write_report(
         args.out,
         {

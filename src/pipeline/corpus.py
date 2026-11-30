@@ -6,6 +6,8 @@ from pathlib import Path
 from pyspark.sql import Column, DataFrame, SparkSession, Window
 from pyspark.sql import functions as F
 
+from src.pipeline.compose import composed
+
 
 def read(spark: SparkSession, paths: list[Path]) -> DataFrame:
     return spark.read.parquet(*map(str, paths)).withColumn(
@@ -46,11 +48,16 @@ def _ranked(raw: DataFrame) -> DataFrame:
 
 
 def cohort(raw: DataFrame) -> DataFrame:
-    """One dated judgment per ID, with text."""
+    """One dated judgment per ID, with its court and text in composed form."""
     return (
         _ranked(raw)
         .where(F.col("outside").isNull())
-        .select("doc_name", F.col("issued").alias("issued_date"), "court", "markdown")
+        .select(
+            "doc_name",
+            F.col("issued").alias("issued_date"),
+            composed(F.col("court")).alias("court"),
+            composed(F.col("markdown")).alias("markdown"),
+        )
     )
 
 

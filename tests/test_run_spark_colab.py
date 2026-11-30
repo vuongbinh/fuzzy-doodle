@@ -229,3 +229,9 @@ def test_the_machine_installs_only_what_differs(monkeypatch, java, pyspark, inst
         lambda command, log: done.append("pip" if "pip" in command else command[0]),
     )
     assert done == installed
+
+
+def test_saved_steps_are_rebuilt_when_any_selection_rule_changes():
+    names = {path.name for path in spark_pipeline.COHORT_CODE}
+    assert names == {"compose.py", "corpus.py", "source.py"}
+    assert all(path.is_file() for path in spark_pipeline.COHORT_CODE)

@@ -43,7 +43,7 @@ All steps are Spark DataFrame and SQL functions. No Python user functions.
 
 | Step | What it does |
 |---|---|
-| 1. Cohort | Criminal, first-instance, issued 2018 to 2026, one row per judgment ID, same tie-break as `sentencing_cohort`. Confirm that the text is already in composed (NFC) Unicode form, as the corpus states |
+| 1. Cohort | Criminal, first-instance, issued 2018 to 2026, one row per judgment ID, same tie-break as `sentencing_cohort`. Compose the text and court name (Unicode NFC) with a replacement table. The corpus says its text is composed, but 33,751 judgments (15%) are not; chosen on 30 November. At most 10 may remain, and they are counted |
 | 2. Deduplicate | Judgments with identical text: keep the earliest (my call: exact duplicates only) |
 | 3. Sections | Split case description, court reasoning and ruling by their headings |
 | 4. Defendants and sentences | Each defendant's sentence type (prison, suspended, community, fine, other) and months |

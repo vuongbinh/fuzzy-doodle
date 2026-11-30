@@ -1,5 +1,7 @@
 import json
 
+import pytest
+
 from scripts import spark_pipeline
 from src.pipeline import source
 
@@ -76,3 +78,25 @@ def test_a_saved_stage_is_reused_until_its_code_changes(spark, tmp_path):
     assert stage().count() == 1 and stage().count() == 1 and len(built) == 1
     code.write_text("two", encoding="utf-8")
     assert stage().count() == 2 and len(built) == 2
+
+
+def test_uncomposed_text_is_composed_before_the_rules(spark, tmp_path, monkeypatch):
+    folder = corpus(spark, tmp_path / "corpus", extra=" to" + chr(0x300) + "a")
+    monkeypatch.setattr(source, "fetch", lambda target: [folder])
+    monkeypatch.setattr(spark_pipeline, "COHORT_SIZE", 3)
+    report = run("parity", tmp_path)
+    assert report["not_nfc"] == 0 and report["ok"]
+
+
+@pytest.mark.parametrize("left,ok", [(10, True), (11, False)])
+def test_only_a_few_uncomposed_judgments_are_tolerated(
+    spark, tmp_path, monkeypatch, left, ok
+):
+    from src.pipeline import corpus as steps
+
+    folder = corpus(spark, tmp_path / "corpus")
+    monkeypatch.setattr(source, "fetch", lambda target: [folder])
+    monkeypatch.setattr(spark_pipeline, "COHORT_SIZE", 3)
+    monkeypatch.setattr(steps, "count_not_nfc", lambda judgments: left)
+    report = run("parity", tmp_path)
+    assert report["not_nfc"] == left and report["ok"] is ok

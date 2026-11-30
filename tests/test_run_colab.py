@@ -23,13 +23,16 @@ class FakeColab:
         self.results = ["metrics.json", "train.log", "model/head.pt"]
         self.failures = {}
 
+    def archive(self):
+        return results_zip(self.results)
+
     def __call__(self, *args):
         self.calls.append(args)
         if args[0] in self.failures:
             raise self.failures[args[0]]
         if args[0] == "download":
             remote, local = args[-2], args[-1]
-            data = results_zip(self.results)
+            data = self.archive()
             if remote == "/content/parts.txt":
                 content = b"2"
             elif remote.endswith(".000"):

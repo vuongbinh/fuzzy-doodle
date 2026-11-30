@@ -14,18 +14,42 @@ COMMAND_LIMIT_SECONDS = 3 * 60 * 60
 REPO = Path(__file__).resolve().parents[1]
 
 
-def _stop_hint(session: str) -> str:
+def stop_hint(session: str) -> str:
     return f"A session may still be running. Stop it with: colab stop -s {session}"
 
 
-def colab(*args: str) -> None:
-    """Run one command of Google's colab tool; raise if it fails or hangs."""
+def colab(*args: str, capture: bool = False) -> str | None:
+    """Run one command of Google's colab tool; raise if it fails or hangs.
+
+    With `capture`, return what it printed instead of showing it.
+    """
     # A new machine can take longer to connect than the tool's 10-second default.
     environment = {**os.environ, "PYTHONIOENCODING": "utf-8", "REQUEST_TIMEOUT": "120"}
+    options = {"capture_output": True, "encoding": "utf-8"} if capture else {}
     # The tool can hang after losing its connection; give up so the session stops.
-    subprocess.run(
-        ["colab", *args], check=True, env=environment, timeout=COMMAND_LIMIT_SECONDS
+    done = subprocess.run(
+        ["colab", *args],
+        check=True,
+        env=environment,
+        timeout=COMMAND_LIMIT_SECONDS,
+        **options,
     )
+    return done.stdout if capture else None
+
+
+def stop_session(name: str) -> None:
+    """Stop a session and show the balance; say how to stop it if that fails."""
+    try:
+        colab("stop", "-s", name)
+    except BaseException as error:
+        print(stop_hint(name))
+        # A second interrupt must still end the program.
+        if not isinstance(error, Exception):
+            raise
+    try:
+        colab("usage")
+    except Exception:
+        print("Could not read the compute unit balance.")
 
 
 def build_bundle(
@@ -43,7 +67,7 @@ def build_bundle(
                 bundle.write(path, f"vncorenlp/{relative}")
 
 
-def _download_results(session: tuple, work: Path, output_dir: Path) -> None:
+def download_results(session: tuple, work: Path, output_dir: Path) -> None:
     count_file = work / "parts.txt"
     colab("download", *session, "/content/parts.txt", str(count_file))
     archive = work / "results.zip"
@@ -76,26 +100,16 @@ def run(
             try:
                 colab("new", *session, "--gpu", gpu)
             except BaseException:
-                print(_stop_hint(name))
+                print(stop_hint(name))
                 raise
         try:
             colab("upload", *session, str(work / "job.zip"), "/content/job.zip")
             script = str(REPO / "scripts/colab_job.py")
             flags = ["--env", "TRAIN_FLAGS=--facts"] if facts else []
             colab("exec", *session, "-f", script, "--timeout", "1800", *flags)
-            _download_results(session, work, output_dir)
+            download_results(session, work, output_dir)
         finally:
-            try:
-                colab("stop", *session)
-            except BaseException as error:
-                print(_stop_hint(name))
-                # A second interrupt must still end the program.
-                if not isinstance(error, Exception):
-                    raise
-            try:
-                colab("usage")
-            except Exception:
-                print("Could not read the compute unit balance.")
+            stop_session(name)
 
 
 def main(argv=None):

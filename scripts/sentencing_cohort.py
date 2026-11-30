@@ -6,9 +6,7 @@ from pathlib import Path
 
 import duckdb
 
-REVISION = "8ace3afc9c974afd51e12dccbefd4b3ba54ce1ec"
-ROOT = f"https://huggingface.co/datasets/tmquan/cbba-toaan-gov-vn/resolve/{REVISION}"
-URLS = [f"{ROOT}/documents-{i:05d}-of-00016.parquet" for i in range(16)]
+from src.pipeline.source import REVISION, URLS
 
 
 def run(

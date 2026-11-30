@@ -59,7 +59,7 @@ def fact_sample(rows, output_dir: Path, size: int) -> list[dict]:
     ]
 
 
-def _article(code: str) -> str:
+def article_without_year(code: str) -> str:
     """The article without the year of the law code."""
     return code.split(":")[-1].strip()
 
@@ -80,10 +80,13 @@ def score_labels(labels, residuals) -> dict:
         if doc_name not in predictions:
             raise ValueError(f"No prediction for {doc_name}")
         wrong.append(
-            (months != row["months"], _article(article) != _article(row["article"]))
+            (
+                months != row["months"],
+                article_without_year(article) != article_without_year(row["article"]),
+            )
         )
         if months > 0:
-            studied = _article(article).split(".")[0] in OFFENSES
+            studied = article_without_year(article).split(".")[0] in OFFENSES
             scored.append((studied, months, predictions[doc_name]))
     if not wrong:
         raise ValueError("No reviewed rows")

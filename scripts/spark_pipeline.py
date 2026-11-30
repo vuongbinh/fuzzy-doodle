@@ -1,15 +1,20 @@
 """Run one pipeline task on the machine that holds Spark."""
 
 import argparse
+import hashlib
 import json
 import os
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 
+REPO = Path(__file__).resolve().parents[1]
 PROBE_BYTES = 200 * 1024 * 1024
+# Dated criminal first-instance judgments with text in the pinned corpus.
+COHORT_SIZE = 225_511
 
 
 def write_report(out: Path, report: dict) -> None:
@@ -57,7 +62,116 @@ def probe(args) -> None:
     write_report(args.out, {"ok": total == 500500, **facts})
 
 
-TASKS = {"probe": probe, "test": run_tests}
+def stage(spark, work: Path, name: str, code: list[Path], build):
+    """Save a step's table, and reuse it only while its code is unchanged."""
+    digest = hashlib.sha256(b"".join(path.read_bytes() for path in code))
+    target = work / f"{name}-{digest.hexdigest()[:12]}"
+    if (target / "_SUCCESS").exists():
+        print(f"Reusing the saved {name}", flush=True)
+    else:
+        started = time.monotonic()
+        build().write.mode("overwrite").parquet(str(target))
+        print(f"Built {name} in {time.monotonic() - started:.0f}s", flush=True)
+    return spark.read.parquet(str(target))
+
+
+def load_cohort(spark, args):
+    """The public rows, and the judgments selected from them."""
+    from src.pipeline import corpus, source
+
+    raw = corpus.read(spark, source.fetch(args.source))
+    code = [REPO / "src/pipeline/corpus.py", REPO / "src/pipeline/source.py"]
+    return raw, stage(spark, args.work, "cohort", code, lambda: corpus.cohort(raw))
+
+
+def parity_task(args) -> None:
+    """Run the ported rules on the development sample beside the Python rules."""
+    from pyspark.sql import functions as F
+
+    from src.pipeline import corpus, parity
+    from src.pipeline.model_text import cut_facts, mask, redactions
+    from src.pipeline.places import province_table, with_places
+    from src.pipeline.sections import sections
+    from src.pipeline.sentences import sentences
+    from src.pipeline.session import spark_session
+    from src.sentencing_extract import extract
+
+    def timed(label, work):
+        started = time.monotonic()
+        result = work()
+        seconds[label] = round(time.monotonic() - started)
+        print(f"{label}: {seconds[label]}s", flush=True)
+        return result
+
+    seconds = {}
+    spark = spark_session()
+    raw, judgments = timed("cohort", lambda: load_cohort(spark, args))
+    counts = timed("counts", lambda: corpus.cohort_counts(raw))
+    not_nfc = timed("unicode", lambda: corpus.count_not_nfc(judgments))
+    sample = stage(
+        spark,
+        args.work,
+        "dev-sample",
+        [REPO / "src/pipeline/corpus.py", REPO / "src/pipeline/parity.py"],
+        lambda: parity.dev_sample(judgments),
+    )
+    found = sections(sample).persist()
+    rows = timed("sections", found.collect)
+    prison = {}
+    for term in timed(
+        "sentences",
+        sentences(found)
+        .where((F.col("sentence_type") == "prison") & F.col("reason").isNull())
+        .collect,
+    ):
+        prison.setdefault(term.doc_name, []).append([term.defendant, term.months])
+    # The text rules are compared with the name the Python extractor finds.
+    single = {}
+    for row in rows:
+        terms = extract(row.markdown)
+        if len(terms) == 1:
+            single[row.doc_name] = terms[0]["defendant"]
+    named = found.join(
+        spark.createDataFrame(
+            list(single.items()), "doc_name string, defendant string"
+        ),
+        "doc_name",
+    )
+    table = province_table(spark, [(row.court, row.issued_date) for row in rows])
+    prepared = with_places(named, table).withColumn(
+        "redactions",
+        redactions(F.col("defendant"), F.array().cast("array<string>")),
+    )
+    texts = {
+        row.doc_name: row.text
+        for row in timed(
+            "text", mask(cut_facts(prepared)).select("doc_name", "text").collect
+        )
+    }
+    result = parity.compare(
+        [
+            row.asDict()
+            | {
+                "prison": prison.get(row.doc_name, []),
+                "text": texts.get(row.doc_name),
+            }
+            for row in rows
+        ]
+    )
+    ok = counts["kept"] == COHORT_SIZE and not not_nfc and result["passed"]
+    write_report(
+        args.out,
+        {
+            "ok": ok,
+            "cohort": counts,
+            "not_nfc": not_nfc,
+            "parity": result,
+            "seconds": seconds,
+        },
+    )
+
+
+TASKS = {"probe": probe, "test": run_tests, "parity": parity_task}
 
 
 def main(argv=None):

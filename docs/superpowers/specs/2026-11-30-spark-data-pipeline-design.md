@@ -88,19 +88,22 @@ Differences are listed by reason. The existing tests' invented examples are also
 
 **Checkpoint, end of 2 December:** I report parity. If targets are missed, you choose between giving this part more days or letting the failing rules use Python.
 
-## Where Spark runs, and what must be installed
+## Where Spark runs
 
-Approving this design approves these installs.
+**On a temporary Google Colab session on your account** (your decision: WSL2 would use too much memory on your computer). Nothing is installed on your computer.
 
-- **WSL2 with Ubuntu** (my call). You run `wsl --install` in an administrator terminal and restart once. Spark runs normally on Linux; on Windows it needs unofficial helper programs, which I would avoid.
-- Inside Ubuntu: Java 21, a new Python environment, PySpark 4 and pytest. Spark 4 supports Java 17 to 25, not the Java 27 now on Windows. The old environment is not changed.
-- Download of the 16 corpus files (4.7 GB) to `data/pipeline/source/`. Free space: 37 GB on E:, 300 GB on C:.
-- Computer: 15 GB memory, 12 processors. Close games during runs.
-- If WSL cannot be installed: run the same code on Colab (approach C's environment).
+- One command here starts a CPU session, sends the code, runs the pipeline, downloads the results into `data/pipeline/` and stops the session. It reuses the connection code of `run_colab` (my call).
+- The session downloads the 16 corpus files (4.7 GB) straight from Hugging Face.
+- Java and PySpark 4 are used if the session has suitable versions, and installed in it otherwise. Spark runs in local mode on that one machine.
+- Spark tests and the parity check also run there. During development a session may stay open; it is stopped at the end of each working period (my call).
+- Each step saves its output in the session, so a rerun in the same session continues from the last finished step. A lost session means starting again.
+- The first step of the work checks the session's memory, processors, disk, Java and PySpark, and that results of this size can be downloaded. If any of these fails, I report before writing rules.
+- Cost: compute units. The last balance seen was about 566.
 
 ## Constraints
 
-- Judgments contain personal information and stay in `data/`, which Git ignores. Victim and witness names may remain in the text, so it is never published. Reports show totals only.
+- Judgments contain personal information. They are processed only on the temporary Colab session and kept in `data/`, which Git ignores. Nothing goes to Google Drive. Victim and witness names may remain in the text, so it is never published. Reports show totals only.
+- Google sign-in is done by you.
 - Local commits only. No push or merge without your agreement.
 
 ## Left to the builder

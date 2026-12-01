@@ -136,6 +136,48 @@ def _hide_names(text: Column, names: Column) -> Column:
     )
 
 
+def hide_short_names(text: Column, names: Column) -> Column:
+    """Hide the last word, and last two words, of each name where capitalised.
+
+    Judgments often go on with a given name alone. `names` is as in `redactions`.
+    A given name shared with another defendant gets the other defendants' mark.
+    """
+
+    def short(item: Column, count: int) -> Column:
+        words = F.split(_strip(item["name"]), r"(?U)\s+")
+        # Only a form shorter than the whole name; the whole name is hidden already.
+        form = F.when(
+            F.size(words) > count, F.array_join(F.slice(words, -count, count), " ")
+        )
+        return F.struct(form.alias("name"), item["replacement"].alias("replacement"))
+
+    forms = F.flatten(
+        F.transform(names, lambda item: F.array(short(item, 2), short(item, 1)))
+    )
+    named = F.filter(forms, lambda item: item["name"].isNotNull())
+
+    def order(a: Column, b: Column) -> Column:
+        # Longer first, then the other defendants' mark: its text is the longer one.
+        longer = _longer_first(a["name"], b["name"])
+        mark = _longer_first(a["replacement"], b["replacement"])
+        return F.when(F.length(a["name"]) != F.length(b["name"]), longer).otherwise(
+            F.when(
+                F.length(a["replacement"]) != F.length(b["replacement"]), mark
+            ).otherwise(longer)
+        )
+
+    def hide(done: Column, item: Column) -> Column:
+        pattern = F.concat(
+            # A capital first letter, in any case after it, and not inside a mark.
+            F.lit(r"(?U)(?<!\w)(?=\p{Lu})(?iu:"),
+            _name_pattern(item["name"]),
+            F.lit(r")(?!\w)(?![^\[\]]{0,11}\])"),
+        )
+        return F.regexp_replace(done, pattern, item["replacement"])
+
+    return F.aggregate(F.array_sort(named, order), text, hide)
+
+
 def _hide_plates_near_vehicles(text: Column) -> Column:
     """Short plate forms count only within 60 characters after a vehicle word."""
     found = matches(text, java_pattern(rules._HYPHENATED_PLATE))

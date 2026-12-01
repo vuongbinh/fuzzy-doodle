@@ -158,6 +158,34 @@ def test_a_name_found_only_inside_a_mark_has_its_own_reason(spark):
     assert left == [("a", 1, "name_matches_mark")]
 
 
+def test_short_forms_of_defendant_names_are_hidden(spark):
+    ruling = (
+        "Xử phạt bị cáo Trần Văn Hùng 12 tháng tù.\n"
+        "Xử phạt bị cáo Lê Văn Dũng 10 tháng tù."
+    )
+    body = (
+        "Trần Văn Hùng rủ Lê Văn Dũng. Hùng lấy xe, Văn Dũng đứng canh, HÙNG bỏ "
+        "chạy. Cả hai hùng hổ"
+    )
+    kept, left = build(spark, judgment("a", ruling=ruling, body=body))
+    assert left == []
+    assert kept[0].text.startswith(
+        "[BỊ CÁO] rủ [BỊ CÁO KHÁC]. [BỊ CÁO] lấy xe, [BỊ CÁO KHÁC] đứng canh, "
+        "[BỊ CÁO] bỏ chạy. Cả hai hùng hổ"
+    )
+
+
+def test_hiding_a_short_form_leaves_the_marks_whole(spark):
+    # Invented given names that are also words of the marks.
+    ruling = (
+        "Xử phạt bị cáo Trần Văn Cáo 12 tháng tù.\n"
+        "Xử phạt bị cáo Lê Văn Khác 10 tháng tù."
+    )
+    body = "Trần Văn Cáo rủ Lê Văn Khác. Cáo lấy xe"
+    kept, _ = build(spark, judgment("a", ruling=ruling, body=body))
+    assert kept[0].text.startswith("[BỊ CÁO] rủ [BỊ CÁO KHÁC]. [BỊ CÁO] lấy xe")
+
+
 def test_model_export_loads_in_the_training_code(spark, tmp_path):
     kept, _ = assemble(spark, spark.createDataFrame([judgment("a")], SCHEMA))
     write_jsonl(tmp_path / "model.jsonl", pipeline_rows.model_rows(kept))

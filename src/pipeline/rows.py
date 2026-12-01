@@ -8,6 +8,7 @@ from src.pipeline.charges import charges
 from src.pipeline.corpus import deduplicate, split_of
 from src.pipeline.model_text import (
     cut_facts,
+    hide_short_names,
     mask,
     names_any,
     redactions,
@@ -124,6 +125,9 @@ def assemble(
     candidates = save(
         "texts",
         mask(placed)
+        .withColumn("full_only", F.col("text"))
+        .withColumn("text", hide_short_names(F.col("text"), F.col("redactions")))
+        .withColumn("short_hidden", F.col("text") != F.col("full_only"))
         .withColumn(
             "reason",
             F.coalesce(
@@ -131,15 +135,19 @@ def assemble(
                 "charge_reason",
                 "facts_reason",
                 F.when(F.col("text").isNull(), "empty_text"),
+                # Checked before short forms are hidden, which could break up a
+                # whole name that the masking missed.
                 F.when(
-                    names_any(without_marks(F.col("text")), F.col("names")),
+                    names_any(without_marks(F.col("full_only")), F.col("names")),
                     "name_left",
                 ),
                 # Left out too: such a "name" is likely not a person's name.
-                F.when(names_any(F.col("text"), F.col("names")), "name_matches_mark"),
+                F.when(
+                    names_any(F.col("full_only"), F.col("names")), "name_matches_mark"
+                ),
             ),
         )
-        .drop("markdown", "facts_raw", "redactions", "localities"),
+        .drop("markdown", "facts_raw", "full_only", "redactions", "localities"),
     )
     kept = (
         _offences(candidates.where(F.col("reason").isNull()))

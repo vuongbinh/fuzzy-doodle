@@ -150,6 +150,10 @@ def run_task(args) -> None:
             "judgments": judgments.count(),
             "defendants_read": read,
             "names_left": names_left,
+            # Kept rows where a given name stood alone and was hidden.
+            "short_names_hidden": saved["texts"]
+            .where(F.col("reason").isNull() & F.col("short_hidden"))
+            .count(),
             "kept": {
                 "defendants": defendants,
                 "judgments": kept.select("doc_name").distinct().count(),

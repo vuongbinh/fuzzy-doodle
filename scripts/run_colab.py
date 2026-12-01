@@ -106,8 +106,12 @@ def run(
     job: str | None,
     flags: str,
     limit: int,
+    keep: bool,
 ) -> None:
-    """Use the `existing` session or start one; either way, stop it afterwards."""
+    """Use the `existing` session or start one.
+
+    Stop it afterwards, unless `keep` and the job finished.
+    """
     name = existing or SESSION
     session = ("-s", name)
     # The temporary folder holds judgment text and is removed afterwards.
@@ -120,6 +124,7 @@ def run(
             except BaseException:
                 print(stop_hint(name))
                 raise
+        finished = False
         try:
             parts = upload_bundle(session, work / "job.zip")
             script = str(REPO / "scripts/colab_job.py")
@@ -134,8 +139,13 @@ def run(
             command = ["exec", *session, "-f", script, "--timeout", "1800"]
             colab(*command, *options, limit=limit)
             download_results(session, work, output_dir)
+            finished = (output_dir / "metrics.json").exists()
         finally:
-            stop_session(name)
+            if keep and finished:
+                print(f"Session {name} is kept and uses units until it is stopped.")
+                print(f"Stop it with: colab stop -s {name}")
+            else:
+                stop_session(name)
 
 
 def main(argv=None):
@@ -147,6 +157,11 @@ def main(argv=None):
     machine.add_argument("--gpu", default="L4", help="Colab GPU type")
     machine.add_argument(
         "--session", help="Use a session you started; it is stopped afterwards"
+    )
+    parser.add_argument(
+        "--keep",
+        action="store_true",
+        help="Leave the session running if the job finishes",
     )
     parser.add_argument(
         "--facts", action="store_true", help="Train with the extracted facts"
@@ -178,6 +193,7 @@ def main(argv=None):
         args.job,
         " ".join([*flags, *args.flags.split()]),
         int(args.hours * 3600),
+        args.keep,
     )
     if not (args.output_dir / "metrics.json").exists():
         sys.exit(f"Training did not finish; see {args.output_dir / 'train.log'}")

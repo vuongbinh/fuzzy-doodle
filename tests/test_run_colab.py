@@ -301,3 +301,26 @@ def test_the_machine_runs_the_named_job_on_a_joined_bundle(tmp_path, monkeypatch
     assert commands[-1][2:6] == ["-m", "scripts.text_estimates", "main", "input.jsonl"]
     assert "TRAIN_JOB" not in colab_job.os.environ
     assert "JOB_PARTS" not in colab_job.os.environ
+
+
+def test_a_kept_session_stays_after_a_good_run(tmp_path, fake, capsys):
+    run_colab.main([*arguments(tmp_path), "--session", "mine", "--keep"])
+    assert "stop" not in fake.names()
+    assert "colab stop -s mine" in capsys.readouterr().out
+
+
+def test_a_failed_job_stops_the_session_even_if_it_was_to_be_kept(tmp_path, fake):
+    fake.results = ["train.log"]
+    with pytest.raises(SystemExit):
+        run_colab.main([*arguments(tmp_path), "--keep"])
+    assert "stop" in fake.names()
+
+
+@pytest.mark.parametrize("failure", [RuntimeError("boom"), KeyboardInterrupt()])
+def test_an_interrupted_run_stops_a_session_that_was_to_be_kept(
+    tmp_path, fake, failure
+):
+    fake.failures["exec"] = failure
+    with pytest.raises(type(failure)):
+        run_colab.main([*arguments(tmp_path), "--keep"])
+    assert "stop" in fake.names()

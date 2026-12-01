@@ -20,14 +20,16 @@ class FakeColab:
 
     def __init__(self):
         self.calls = []
+        self.options = []
         self.results = ["metrics.json", "train.log", "model/head.pt"]
         self.failures = {}
 
     def archive(self):
         return results_zip(self.results)
 
-    def __call__(self, *args):
+    def __call__(self, *args, **options):
         self.calls.append(args)
+        self.options.append(options)
         if args[0] in self.failures:
             raise self.failures[args[0]]
         if args[0] == "download":
@@ -244,3 +246,58 @@ def test_the_machine_passes_the_training_flags_on(tmp_path, monkeypatch):
     monkeypatch.setenv("TRAIN_FLAGS", "--facts")
     colab_job.main()
     assert commands[-1][-1] == "--facts"
+
+
+def exec_call(fake):
+    index = fake.names().index("exec")
+    return fake.calls[index], fake.options[index]
+
+
+def test_a_named_job_and_its_flags_reach_the_machine(tmp_path, fake):
+    run_colab.main(
+        [
+            *arguments(tmp_path),
+            "--job",
+            "scripts.text_estimates copy",
+            "--flags=--fold 1 --epochs 4",
+        ]
+    )
+    call, _ = exec_call(fake)
+    assert "TRAIN_JOB=scripts.text_estimates copy" in call
+    assert "TRAIN_FLAGS=--fold 1 --epochs 4" in call
+
+
+def test_a_long_job_may_run_longer_than_three_hours(tmp_path, fake):
+    run_colab.main([*arguments(tmp_path), "--hours", "8"])
+    assert exec_call(fake)[1]["limit"] == 8 * 60 * 60
+
+
+def test_a_large_bundle_travels_in_parts(tmp_path, fake, monkeypatch):
+    monkeypatch.setattr(run_colab, "PART_BYTES", 50)
+    run_colab.main(arguments(tmp_path))
+    targets = [call[-1] for call in fake.calls if call[0] == "upload"]
+    assert len(targets) > 1
+    assert targets[:2] == ["/content/job.zip.000", "/content/job.zip.001"]
+    assert f"JOB_PARTS={len(targets)}" in exec_call(fake)[0]
+
+
+def test_the_machine_runs_the_named_job_on_a_joined_bundle(tmp_path, monkeypatch):
+    whole = tmp_path / "whole.zip"
+    with zipfile.ZipFile(whole, "w") as bundle:
+        bundle.writestr("input.jsonl", "{}" * 100)
+    count = colab_job.split(whole, tmp_path, 40)
+    for index in range(count):
+        (tmp_path / f"whole.zip.{index:03}").rename(tmp_path / f"job.zip.{index:03}")
+    commands = []
+    monkeypatch.setattr(colab_job, "ROOT", tmp_path)
+    monkeypatch.setattr(colab_job.shutil, "which", lambda name: name)
+    monkeypatch.setattr(
+        colab_job, "stream", lambda command, *a, **k: commands.append(command)
+    )
+    monkeypatch.setenv("JOB_PARTS", str(count))
+    monkeypatch.setenv("TRAIN_JOB", "scripts.text_estimates main")
+    colab_job.main()
+    assert (tmp_path / "job/input.jsonl").read_text() == "{}" * 100
+    assert commands[-1][2:6] == ["-m", "scripts.text_estimates", "main", "input.jsonl"]
+    assert "TRAIN_JOB" not in colab_job.os.environ
+    assert "JOB_PARTS" not in colab_job.os.environ

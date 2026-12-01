@@ -8,6 +8,8 @@ import tempfile
 import zipfile
 from pathlib import Path
 
+from scripts.colab_job import PART_BYTES, join, split
+
 
 SESSION = "sentencing"
 COMMAND_LIMIT_SECONDS = 3 * 60 * 60
@@ -18,7 +20,9 @@ def stop_hint(session: str) -> str:
     return f"A session may still be running. Stop it with: colab stop -s {session}"
 
 
-def colab(*args: str, capture: bool = False) -> str | None:
+def colab(
+    *args: str, capture: bool = False, limit: int = COMMAND_LIMIT_SECONDS
+) -> str | None:
     """Run one command of Google's colab tool; raise if it fails or hangs.
 
     With `capture`, return what it printed instead of showing it.
@@ -31,7 +35,7 @@ def colab(*args: str, capture: bool = False) -> str | None:
         ["colab", *args],
         check=True,
         env=environment,
-        timeout=COMMAND_LIMIT_SECONDS,
+        timeout=limit,
         **options,
     )
     return done.stdout if capture else None
@@ -71,14 +75,26 @@ def download_results(session: tuple, work: Path, output_dir: Path) -> None:
     count_file = work / "parts.txt"
     colab("download", *session, "/content/parts.txt", str(count_file))
     archive = work / "results.zip"
-    with archive.open("wb") as joined:
-        for index in range(int(count_file.read_text())):
-            name = f"results.zip.{index:03}"
-            colab("download", *session, f"/content/{name}", str(work / name))
-            joined.write((work / name).read_bytes())
+    count = int(count_file.read_text())
+    for index in range(count):
+        name = f"results.zip.{index:03}"
+        colab("download", *session, f"/content/{name}", str(work / name))
+    join(work, archive, count)
     output_dir.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(archive) as results:
         results.extractall(output_dir)
+
+
+def upload_bundle(session: tuple, bundle: Path) -> int:
+    """Send the bundle, in parts if it is large; return the number of parts."""
+    # The colab tool sends each file in one request.
+    parts = 0
+    if bundle.stat().st_size > PART_BYTES:
+        parts = split(bundle, bundle.parent, PART_BYTES)
+    names = [f"{bundle.name}.{index:03}" for index in range(parts)] or [bundle.name]
+    for name in names:
+        colab("upload", *session, str(bundle.parent / name), f"/content/{name}")
+    return parts
 
 
 def run(
@@ -87,7 +103,9 @@ def run(
     output_dir: Path,
     gpu: str,
     existing: str | None,
-    facts: bool,
+    job: str | None,
+    flags: str,
+    limit: int,
 ) -> None:
     """Use the `existing` session or start one; either way, stop it afterwards."""
     name = existing or SESSION
@@ -103,10 +121,18 @@ def run(
                 print(stop_hint(name))
                 raise
         try:
-            colab("upload", *session, str(work / "job.zip"), "/content/job.zip")
+            parts = upload_bundle(session, work / "job.zip")
             script = str(REPO / "scripts/colab_job.py")
-            flags = ["--env", "TRAIN_FLAGS=--facts"] if facts else []
-            colab("exec", *session, "-f", script, "--timeout", "1800", *flags)
+            settings = {"TRAIN_JOB": job, "TRAIN_FLAGS": flags, "JOB_PARTS": parts}
+            options = [
+                item
+                for key, value in settings.items()
+                if value
+                for item in ("--env", f"{key}={value}")
+            ]
+            # The tool's --timeout limits silence; `limit` limits the whole job.
+            command = ["exec", *session, "-f", script, "--timeout", "1800"]
+            colab(*command, *options, limit=limit)
             download_results(session, work, output_dir)
         finally:
             stop_session(name)
@@ -125,18 +151,33 @@ def main(argv=None):
     parser.add_argument(
         "--facts", action="store_true", help="Train with the extracted facts"
     )
+    parser.add_argument(
+        "--job", help='What to run, such as "scripts.text_estimates main"'
+    )
+    parser.add_argument(
+        "--flags", default="", help='More job options: --flags="--fold 0 --epochs 4"'
+    )
+    parser.add_argument(
+        "--hours",
+        type=float,
+        default=COMMAND_LIMIT_SECONDS / 3600,
+        help="Longest time the job may take",
+    )
     args = parser.parse_args(argv)
     if args.output_dir.exists() and any(args.output_dir.iterdir()):
         parser.error(f"{args.output_dir} is not empty")
     if not args.input.is_file() or not args.vncorenlp_dir.is_dir():
         parser.error("input file or VnCoreNLP folder not found")
+    flags = ["--facts"] if args.facts else []
     run(
         args.input,
         args.vncorenlp_dir,
         args.output_dir,
         args.gpu,
         args.session,
-        args.facts,
+        args.job,
+        " ".join([*flags, *args.flags.split()]),
+        int(args.hours * 3600),
     )
     if not (args.output_dir / "metrics.json").exists():
         sys.exit(f"Training did not finish; see {args.output_dir / 'train.log'}")

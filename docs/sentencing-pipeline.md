@@ -1,4 +1,4 @@
-# Spark data pipeline: first full run
+# Spark data pipeline: full run
 
 Date: 1 December 2026. This is part 1 of 4 (data, models, provinces, delivery).
 
@@ -14,9 +14,9 @@ come from rules. **Nobody has checked them by hand yet** (see "How to label").
 | 2. Duplicates | Judgments with identical text: the earliest is kept |
 | 3. Sections | The case description, the court's reasoning and the ruling are split by their headings |
 | 4. Sentences | Each defendant's sentence type (prison, suspended, community, fine, other) and months |
-| 5. Charge | The article and clause the prosecutor charged, read from the indictment passage |
+| 5. Charge | The article and clause the prosecutor charged, read from the indictment passage. With several defendants, a sentence covers those it names; one that names nobody but speaks of several covers all, if the judgment has only that charge |
 | 6. Group | Theft (173), drugs (247 to 259), traffic (260), gambling (321, 322) of the 2015 Criminal Code |
-| 7. Model text | The case description, cut before the indictment, with defendant names, places and vehicle plates masked |
+| 7. Model text | The case description, cut before the indictment, with defendant names (also given names alone), places and vehicle plates masked |
 | 8. Province | From the court name |
 | 9. Output | Rows, counts of everything left out, a hand-label sheet |
 
@@ -65,62 +65,59 @@ or publish them.
 
 ## Results
 
-Run `data/pipeline/runs/full-1`.
+Run `data/pipeline/runs/full-2`, 1 December 2026, from the code after the
+branch review. Do not use `full-1` or `data/pipeline/labels-300/`: they were
+made before the review fixes (see "Changes after review").
 
 | Check | Result |
 |---|---|
+| Report of the run | `"ok": true` |
 | Cohort | 225,511 judgments, as expected |
 | Judgments still not composed | 1 (up to 10 are tolerated) |
-| Defendants read | 178,551 |
-| Kept | 87,275 defendants in 75,989 judgments |
-| Left out | 91,276 defendants, plus the whole judgments listed below |
+| Defendants read | 175,160 |
+| Kept | 85,208 defendants in 75,509 judgments |
+| Left out | 89,952 defendants, plus the whole judgments listed below |
 | Kept plus left-out defendants | Equals the defendants read |
-| `model.jsonl` | Loads with the training code: 73,050 prison terms in 66,154 judgments |
-| Prison terms | 1 to 300 months, median 18 |
-
-The saved report of this run says `"ok": false`. It lists 24 rows as
-`name_left`. All 24 matches were inside the inserted masks: a "name" that is one
-word of a mask, such as the defendant mask. The rows were not in the output. The
-code now lists such rows as `name_matches_mark` and still leaves them out. The
-full run was not repeated after this change. Instead, the new check was applied
-to the saved tables of this run: all 24 rows match only inside masks, and none of
-the 87,275 kept rows is flagged. All 87 Spark tests and 501 local tests pass.
+| Defendant full names left in model text | None in the kept rows |
+| `model.jsonl` | Loads with the training code: 71,971 prison terms in 65,792 judgments |
+| Prison terms | 1 to 240 months, median 18 |
+| Tests | 98 Spark tests and 508 local tests pass |
 
 ### Kept per group
 
 | Group | Judgments | Defendants |
 |---|---|---|
-| theft | 21,498 | 24,072 |
-| drugs | 45,593 | 50,468 |
-| traffic | 5,855 | 5,899 |
-| gambling | 3,043 | 6,836 |
-| total | 75,989 | 87,275 |
+| theft | 21,367 | 23,635 |
+| drugs | 45,416 | 49,757 |
+| traffic | 5,845 | 5,872 |
+| gambling | 2,881 | 5,944 |
+| total | 75,509 | 85,208 |
 
 ### Defendants per group and sentence type
 
 | Group | Prison | Suspended | Community | Fine | Other | Total |
 |---|---|---|---|---|---|---|
-| theft | 20,059 | 3,365 | 638 | 10 | 0 | 24,072 |
-| drugs | 50,047 | 85 | 0 | 80 | 256 | 50,468 |
-| traffic | 1,726 | 3,899 | 229 | 45 | 0 | 5,899 |
-| gambling | 1,218 | 2,715 | 1,271 | 1,632 | 0 | 6,836 |
-| total | 73,050 | 10,064 | 2,138 | 1,767 | 256 | 87,275 |
+| theft | 19,719 | 3,287 | 625 | 4 | 0 | 23,635 |
+| drugs | 49,397 | 82 | 0 | 24 | 254 | 49,757 |
+| traffic | 1,721 | 3,880 | 226 | 45 | 0 | 5,872 |
+| gambling | 1,134 | 2,361 | 1,092 | 1,357 | 0 | 5,944 |
+| total | 71,971 | 9,610 | 1,943 | 1,430 | 254 | 85,208 |
 
 ### Defendants per year
 
 | Year | Defendants | Split |
 |---|---|---|
-| 2018 | 6,708 | train |
-| 2019 | 10,664 | train |
-| 2020 | 12,179 | train |
-| 2021 | 13,439 | train |
-| 2022 | 13,936 | train |
-| 2023 | 13,206 | train |
-| 2024 | 9,671 | validation |
-| 2025 | 5,477 | test |
-| 2026 | 1,995 | extra |
+| 2018 | 6,587 | train |
+| 2019 | 10,402 | train |
+| 2020 | 11,893 | train |
+| 2021 | 13,118 | train |
+| 2022 | 13,583 | train |
+| 2023 | 12,857 | train |
+| 2024 | 9,424 | validation |
+| 2025 | 5,389 | test |
+| 2026 | 1,955 | extra |
 
-Totals: train 70,132, validation 9,671, test 5,477, extra 1,995.
+Totals: train 68,440, validation 9,424, test 5,389, extra 1,955.
 
 ### Defendants per province
 
@@ -129,41 +126,41 @@ terms only**. Provinces follow the 2025 map.
 
 | Province | All kept | Theft | Drugs | Traffic | Gambling |
 |---|---|---|---|---|---|
-| Thành phố Hồ Chí Minh | 6,704 | 2,259 | 3,071 | 147 | 128 |
-| Hà Nội | 5,563 | 962 | 3,847 | 42 | 51 |
-| Ninh Bình | 4,679 | 657 | 3,163 | 75 | 54 |
-| Hải Phòng | 3,381 | 680 | 2,075 | 51 | 39 |
-| Sơn La | 3,256 | 132 | 2,928 | 10 | 13 |
-| Điện Biên | 2,604 | 145 | 2,274 | 6 | 0 |
-| Nghệ An | 2,545 | 349 | 1,659 | 8 | 41 |
-| Phú Thọ | 2,477 | 384 | 1,439 | 42 | 35 |
-| Đồng Nai | 2,174 | 722 | 942 | 75 | 30 |
-| Lâm Đồng | 2,015 | 619 | 957 | 60 | 38 |
-| Hưng Yên | 1,937 | 289 | 1,317 | 30 | 16 |
-| Bắc Ninh | 1,847 | 429 | 1,054 | 24 | 20 |
-| Thái Nguyên | 1,588 | 200 | 1,232 | 8 | 22 |
-| Lạng Sơn | 1,543 | 284 | 888 | 18 | 37 |
-| Lào Cai | 1,319 | 259 | 897 | 14 | 11 |
-| Đắk Lắk | 1,278 | 340 | 552 | 50 | 19 |
-| Tuyên Quang | 1,250 | 215 | 744 | 11 | 34 |
-| Thanh Hóa | 1,236 | 281 | 641 | 18 | 18 |
-| Vĩnh Long | 1,207 | 447 | 430 | 54 | 17 |
-| An Giang | 1,142 | 411 | 466 | 35 | 28 |
-| Tây Ninh | 1,115 | 382 | 494 | 51 | 11 |
-| Quảng Ninh | 1,098 | 143 | 728 | 16 | 8 |
-| Đồng Tháp | 1,008 | 389 | 375 | 64 | 15 |
-| Cao Bằng | 954 | 183 | 677 | 3 | 13 |
-| Gia Lai | 833 | 246 | 221 | 54 | 27 |
-| Đà Nẵng | 789 | 234 | 330 | 29 | 5 |
-| Lai Châu | 747 | 102 | 608 | 3 | 0 |
-| Hà Tĩnh | 736 | 184 | 262 | 21 | 18 |
-| Quảng Trị | 732 | 147 | 358 | 11 | 2 |
-| Cà Mau | 682 | 261 | 343 | 12 | 17 |
-| Cần Thơ | 638 | 237 | 273 | 20 | 13 |
-| Khánh Hòa | 586 | 192 | 263 | 29 | 5 |
-| Quảng Ngãi | 476 | 169 | 139 | 22 | 4 |
-| Huế | 251 | 73 | 92 | 10 | 3 |
-| unknown | 26,885 | 7,053 | 14,308 | 603 | 426 |
+| Thành phố Hồ Chí Minh | 6,476 | 2,219 | 2,998 | 147 | 119 |
+| Hà Nội | 5,468 | 952 | 3,808 | 42 | 46 |
+| Ninh Bình | 4,614 | 652 | 3,143 | 75 | 49 |
+| Hải Phòng | 3,347 | 674 | 2,063 | 51 | 37 |
+| Sơn La | 3,205 | 127 | 2,911 | 10 | 10 |
+| Điện Biên | 2,578 | 145 | 2,257 | 6 | 0 |
+| Nghệ An | 2,442 | 343 | 1,637 | 8 | 35 |
+| Phú Thọ | 2,405 | 379 | 1,419 | 42 | 29 |
+| Đồng Nai | 2,089 | 709 | 919 | 75 | 26 |
+| Lâm Đồng | 1,977 | 612 | 949 | 60 | 37 |
+| Hưng Yên | 1,905 | 286 | 1,312 | 30 | 14 |
+| Bắc Ninh | 1,798 | 419 | 1,038 | 24 | 19 |
+| Thái Nguyên | 1,576 | 199 | 1,224 | 8 | 22 |
+| Lạng Sơn | 1,500 | 284 | 879 | 18 | 33 |
+| Lào Cai | 1,300 | 257 | 885 | 14 | 11 |
+| Đắk Lắk | 1,247 | 336 | 538 | 50 | 19 |
+| Tuyên Quang | 1,222 | 213 | 739 | 11 | 32 |
+| Thanh Hóa | 1,215 | 277 | 638 | 18 | 17 |
+| Vĩnh Long | 1,186 | 439 | 428 | 54 | 17 |
+| An Giang | 1,125 | 408 | 458 | 35 | 27 |
+| Tây Ninh | 1,075 | 376 | 469 | 51 | 11 |
+| Quảng Ninh | 1,057 | 143 | 707 | 16 | 7 |
+| Đồng Tháp | 993 | 382 | 371 | 64 | 15 |
+| Cao Bằng | 939 | 179 | 671 | 3 | 13 |
+| Gia Lai | 784 | 230 | 213 | 54 | 25 |
+| Đà Nẵng | 778 | 231 | 323 | 29 | 5 |
+| Lai Châu | 736 | 102 | 599 | 3 | 0 |
+| Hà Tĩnh | 718 | 184 | 260 | 21 | 16 |
+| Quảng Trị | 695 | 145 | 348 | 11 | 2 |
+| Cà Mau | 670 | 256 | 337 | 12 | 17 |
+| Cần Thơ | 625 | 235 | 265 | 20 | 12 |
+| Khánh Hòa | 576 | 189 | 257 | 29 | 5 |
+| Quảng Ngãi | 463 | 167 | 135 | 22 | 4 |
+| Huế | 243 | 72 | 88 | 10 | 3 |
+| unknown | 26,181 | 6,898 | 14,111 | 598 | 400 |
 
 Theft and drugs have enough prison terms to compare most provinces. Traffic and
 gambling have very few in many provinces.
@@ -174,10 +171,10 @@ gambling have very few in many provinces.
 
 | Reason | Judgments | Meaning |
 |---|---|---|
-| `unidentified` | 64,788 | Not every defendant could be identified, so not every name could be masked |
+| `unidentified` | 65,962 | Not every defendant could be identified, so not every name could be masked |
 | `no_ruling` | 6,721 | No ruling heading found |
 | `duplicate_text` | 4,462 | Same text as an earlier judgment |
-| `no_defendants` | 2,383 | No sentence found |
+| `no_defendants` | 2,379 | No sentence found |
 
 These are counted before the offence group is known, so they include offences
 outside the four groups.
@@ -186,39 +183,54 @@ outside the four groups.
 
 | Reason | Defendants | Meaning |
 |---|---|---|
-| `outside_groups` | 32,218 | Charged article is not in the four groups |
-| `excluded_wording` | 12,153 | Combined sentence, or prison wording together with life or death |
-| `several_offences` | 11,450 | Charged with several offences |
-| `charge_missing` | 8,555 | No charged article found |
-| `outcome_in_text` | 7,163 | The case description already mentions an outcome |
-| `charge_ambiguous` | 6,940 | Several charges that cannot be matched to the defendant |
-| `old_code` | 4,224 | The 1999 Criminal Code is cited |
-| `conflicting_entries` | 2,743 | More than one sentence for the same name |
-| `no_facts_section` | 1,876 | No case description heading |
-| `offence_mismatch` | 1,541 | The offence name does not fit the article's group |
-| `charge_no_clause` | 1,327 | Article without a clause |
-| `invalid_term` | 1,000 | Unreadable or impossible term |
+| `outside_groups` | 31,327 | Charged article is not in the four groups |
+| `excluded_wording` | 11,945 | Combined sentence, or prison wording together with life or death |
+| `several_offences` | 10,894 | Charged with several offences |
+| `charge_missing` | 8,875 | No charged article found |
+| `charge_ambiguous` | 7,610 | Charges that cannot be matched to the defendant, or unclear clauses |
+| `outcome_in_text` | 6,956 | The case description already mentions an outcome |
+| `old_code` | 4,112 | The 1999 Criminal Code is cited |
+| `conflicting_entries` | 2,697 | More than one sentence for the same name |
+| `no_facts_section` | 1,803 | No case description heading |
+| `offence_mismatch` | 1,515 | The offence name does not fit the article's group |
+| `charge_no_clause` | 1,297 | Article without a clause |
+| `invalid_term` | 835 | Unreadable or impossible term |
 | `empty_facts` | 62 | Empty case description |
-| `name_left` | 24 | See above |
+| `name_matches_mark` | 24 | The "name" is a word of a mask, so it is likely not a name |
 
 ### Why so many judgments are `unidentified`
 
-Estimated from a fixed sample of 3,000 of them:
+Estimated from a fixed sample of 3,000 of them, in a one-off check that is not
+part of `report.json`:
 
 | Situation | Share |
 |---|---|
-| No sentence could be read at all (these could not be used anyway) | 32% |
+| No sentence could be read at all (these could not be used anyway) | 31% |
 | Sentences found, but no name readable | 25% |
 | Some names readable, others not | 16% |
-| All sentences named, but another "bị cáo ..." mention matches no name | 27% |
+| All sentences named, but another mention of a defendant matches no name | 29% |
 
-- 29% of the sample uses the group wording "mỗi bị cáo" (each defendant), which
+- 30% of the sample uses the group wording "mỗi bị cáo" (each defendant), which
   the rules often cannot split.
-- In the last row, about a third of the cases differ from a sentenced name only
-  in accents or one word. These look like spelling differences.
+- In the last row, about 3 in 10 cases differ from a sentenced name only in
+  accents or one word. These look like spelling differences.
 
 The rule is strict on purpose: a name that cannot be tied to a sentence might
 stay in the model text.
+
+## Changes after review
+
+A separate review of the code found four problems. They are fixed in `full-2`.
+
+| Problem | Fix |
+|---|---|
+| A defendant listed without "bị cáo" before the name could stay in the text | Such names now make the judgment `unidentified` |
+| A defendant could get the charge of another person | A charge covers several defendants only as described in step 5 |
+| Given names alone stayed in the text | They are hidden; this changed 76,465 of the 85,208 kept rows |
+| The label score could not see results swapped between two defendants | Each label now names the text it is about |
+
+One more change gives a clearer reason: 24 rows that `full-1` listed as
+`name_left` were matches inside inserted masks, now `name_matches_mark`.
 
 ## Checks of the rules
 
@@ -236,26 +248,28 @@ The first attempt missed two targets. The cause was Vietnamese text that was not
 composed: the corpus says it is, but 33,751 judgments (15%) were not. The
 pipeline now composes it. The older Python results were made without this step.
 
-Matching the older rules does not prove that either is correct.
+Matching the older rules does not prove that either is correct. This check ran
+before the review fixes; they did not change the rules it compares.
 
 ### New rules
 
-Suspended sentences, the charged article and several defendants have no older
-version to compare with. They have tests with invented examples.
+Suspended sentences, the charged article, several defendants and the hiding of
+given names have no older version to compare with. They have tests with invented
+examples.
 
 **Charge read.** Share of defendants whose charged article and clause were read,
 grouped by the article the court applied, leaving out defendants with several
-offences:
+offences (a one-off check):
 
 | Group | Full run | Earlier sample check |
 |---|---|---|
-| theft | 91% | about 93% |
-| drugs | 92% | about 90% |
+| theft | 90% | about 93% |
+| drugs | 91% | about 90% |
 | traffic | 90% | about 87% |
-| gambling | 86% | about 80% |
+| gambling | 84% | about 80% |
 
 **Charged against applied article** (kept prison rows): where the applied article
-could be read (66,259 rows), 99.6% have the same article and clause.
+could be read (65,424 rows), 99.6% have the same article and clause.
 
 ## Difference from the described 133,146 judgments
 
@@ -263,8 +277,8 @@ could be read (66,259 rows), 99.6% have the same article and clause.
 |---|---|
 | Project description | 133,146 |
 | Earlier count: judgments in the four groups by charged article | about 137,571 |
-| Kept by this pipeline | 75,989 (87,275 defendants) |
-| With an immediate prison term | 66,154 (73,050 defendants) |
+| Kept by this pipeline | 75,509 (85,208 defendants) |
+| With an immediate prison term | 65,792 (71,971 defendants) |
 
 How the description counted its 133,146 is not known. It counts judgments in the
 four groups; this pipeline keeps a judgment only when at least one defendant has
@@ -319,8 +333,11 @@ the rules using these 300; they are the test.
   does not state it. The 2025 merger table still needs checking against the
   resolution.
 - Masking follows rules. Victim and witness names may remain in the text.
+  Nicknames and other names of a defendant are not hidden.
+- Given names are hidden wherever they are capitalised, so some ordinary words
+  spelled the same are hidden too (for example "Công" in "Công an").
+- A co-defendant who is only listed, and written as a single word, can still be
+  missed.
 - Only exact duplicate texts are removed.
-- One kept drug case has more than 240 months, above the usual maximum for one
-  offence. Check it before modelling.
 - For theft the offence name is fixed; for several other articles it is the name
   most often quoted in the judgments.

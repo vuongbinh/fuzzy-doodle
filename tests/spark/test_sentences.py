@@ -137,6 +137,37 @@ def test_a_named_defendant_without_a_sentence_is_not_overlooked(spark):
     assert people.unidentified
 
 
+@pytest.mark.parametrize(
+    "ruling",
+    [
+        # Listed after one "bị cáo".
+        "Xử phạt 02 năm tù đối với bị cáo Nguyễn Văn An, Trần Văn Bình.",
+        # Given a term of their own without the words "bị cáo".
+        "Xử phạt bị cáo Lê Văn Cường 01 năm tù.\n"
+        "Xử phạt bị cáo Nguyễn Văn An 02 năm tù, Trần Văn Bình 01 năm tù.",
+        # Listed later, after a name with another name in brackets.
+        "Xử phạt bị cáo Nguyễn Văn An 02 năm tù.\n"
+        "Tịch thu của bị cáo Nguyễn Văn An (tên khác: Tí); Trần Văn Bình một máy.",
+    ],
+)
+def test_a_defendant_listed_without_their_own_title_is_not_overlooked(spark, ruling):
+    ((_, people),) = read(spark, [ruling])
+    assert people.unidentified
+
+
+def test_a_list_of_known_defendants_and_other_capitals_stays_identified(spark):
+    ((_, people),) = read(
+        spark,
+        [
+            "Xử phạt bị cáo Nguyễn Văn An 02 năm tù.\n"
+            "Xử phạt bị cáo Trần Văn Bình 01 năm tù.\n"
+            "Buộc các bị cáo Nguyễn Văn An, Trần Văn Bình, Cơ quan thi hành án "
+            "thực hiện theo Điều 136; Bộ luật Hình sự năm 2015, Hà Nội."
+        ],
+    )
+    assert not people.unidentified
+
+
 def test_a_judgment_without_a_ruling_has_no_defendants(spark):
     ((rows, people),) = read(spark, ["Nội dung không có tiêu đề."], heading="")
     assert rows == [] and people.names == [] and not people.unidentified

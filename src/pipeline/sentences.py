@@ -29,6 +29,21 @@ _SUSPENDED = re.compile(r"\bán\s+treo\b", re.IGNORECASE)
 _ALIAS_WORDS = r"(?U)\S\s+\S"
 _TITLE_CASE = r"(?U)^[\p{Lu}\p{Lt}]\p{Ll}*(?:[ -]+[\p{Lu}\p{Lt}]\p{Ll}*)*$"
 _AFTER_BI_CAO = r"(?U)(?i:bị\s+cáo)\s*:?\s*(\p{Lu}\p{L}*(?:\s+\p{Lu}\p{L}*){0,6})"
+# A name of two words or more, and an optional other name in brackets.
+_FULL_NAME = r"\p{Lu}\p{L}*(?:\s+\p{Lu}\p{L}*)+"
+_BRACKETS = r"\([^()]*\)"
+_ALIAS = rf"(?:\s*{_BRACKETS})?"
+_SEPARATOR = r"\s*(?:[,;]|\bvà\b)\s*"
+# The names that follow the first one in "bị cáo A, B và C".
+_LISTED = (
+    rf"(?U)(?i:bị\s+cáo)\s*:?\s*\p{{Lu}}\p{{L}}*(?:\s+\p{{Lu}}\p{{L}}*)*{_ALIAS}"
+    rf"((?:{_SEPARATOR}(?:(?i:bị\s+cáo)\s*:?\s*)?{_FULL_NAME}{_ALIAS})+)"
+)
+# "..., B 01 năm tù": a name given a term of its own without "bị cáo".
+_OWN_TERM = (
+    rf"(?U){_SEPARATOR}({_FULL_NAME}){_ALIAS}\s*[:,–-]?\s*\d{{1,3}}\s*"
+    rf"(?:{_BRACKETS}\s*)?(?i:năm|tháng)"
+)
 
 
 def _one_line(text: Column) -> Column:
@@ -181,8 +196,8 @@ def defendants(judgments: DataFrame, found: DataFrame) -> DataFrame:
     """Per judgment: the names in `number` order, and whether any is unidentified.
 
     A judgment is unidentified when a sentence has no readable name, or the ruling
-    calls someone "bị cáo" who is not among the names. Its names then cannot all be
-    hidden.
+    calls someone "bị cáo", lists them after "bị cáo" or gives them a term, who is
+    not among the names. Its names then cannot all be hidden.
     """
     names = found.groupBy("doc_name").agg(
         F.transform(
@@ -203,7 +218,21 @@ def defendants(judgments: DataFrame, found: DataFrame) -> DataFrame:
         .join(unnamed, "doc_name", "left")
         .withColumn("names", F.coalesce("names", F.array().cast("array<string>")))
     )
-    mentioned = F.regexp_extract_all("ruling", F.lit(_AFTER_BI_CAO), F.lit(1))
+
+    def found_by(pattern: str) -> Column:
+        return F.regexp_extract_all("ruling", F.lit(pattern), F.lit(1))
+
+    listed = F.transform(
+        found_by(_LISTED),
+        lambda names: F.regexp_extract_all(
+            F.regexp_replace(names, _BRACKETS, " "),
+            F.lit(f"(?U){_FULL_NAME}"),
+            F.lit(0),
+        ),
+    )
+    mentioned = F.concat(
+        found_by(_AFTER_BI_CAO), F.flatten(listed), found_by(_OWN_TERM)
+    )
 
     def known(mention: Column) -> Column:
         said = F.lower(_one_line(mention))

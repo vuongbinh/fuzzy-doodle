@@ -1,5 +1,7 @@
 """Cut the case description and mask it, as `prefill_facts` does."""
 
+import re
+
 from pyspark.sql import Column, DataFrame
 from pyspark.sql import functions as F
 
@@ -104,6 +106,12 @@ def names_any(text: Column, names: Column) -> Column:
     named = F.filter(names, lambda name: _strip(name) != "")
     found = F.exists(named, lambda name: F.rlike(text, _hide(_name_pattern(name))))
     return F.coalesce(found, F.lit(False))
+
+
+def without_marks(text: Column) -> Column:
+    """The text with the inserted marks taken out, so their words are not names."""
+    marks = (PLACE, PLATE, DEFENDANT, OTHER_DEFENDANT)
+    return F.regexp_replace(text, "|".join(map(re.escape, marks)), " | ")
 
 
 def _hide_places(text: Column, places: Column) -> Column:

@@ -144,6 +144,20 @@ def test_a_text_that_still_names_a_defendant_is_never_kept(spark, monkeypatch):
     assert left == [("a", 1, "name_left"), ("a", 2, "name_left")]
 
 
+def test_a_name_found_only_inside_a_mark_has_its_own_reason(spark):
+    # An invented one-word name that is also a word of the defendant mark.
+    kept, left = build(
+        spark,
+        judgment(
+            "a",
+            ruling="Xử phạt bị cáo Cáo 12 tháng tù.",
+            body="Cáo lấy điện thoại",
+        ),
+    )
+    assert kept == []
+    assert left == [("a", 1, "name_matches_mark")]
+
+
 def test_model_export_loads_in_the_training_code(spark, tmp_path):
     kept, _ = assemble(spark, spark.createDataFrame([judgment("a")], SCHEMA))
     write_jsonl(tmp_path / "model.jsonl", pipeline_rows.model_rows(kept))

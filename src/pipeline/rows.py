@@ -6,7 +6,13 @@ from pyspark.sql import functions as F
 from scripts.select_unreviewed import OFFENSES
 from src.pipeline.charges import charges
 from src.pipeline.corpus import deduplicate, split_of
-from src.pipeline.model_text import cut_facts, mask, names_any, redactions
+from src.pipeline.model_text import (
+    cut_facts,
+    mask,
+    names_any,
+    redactions,
+    without_marks,
+)
 from src.pipeline.places import province_table, with_places
 from src.pipeline.sections import sections
 from src.pipeline.sentences import defendants, sentences
@@ -118,7 +124,6 @@ def assemble(
     candidates = save(
         "texts",
         mask(placed)
-        .withColumn("name_left", names_any(F.col("text"), F.col("names")))
         .withColumn(
             "reason",
             F.coalesce(
@@ -126,7 +131,12 @@ def assemble(
                 "charge_reason",
                 "facts_reason",
                 F.when(F.col("text").isNull(), "empty_text"),
-                F.when(F.col("name_left"), "name_left"),
+                F.when(
+                    names_any(without_marks(F.col("text")), F.col("names")),
+                    "name_left",
+                ),
+                # Left out too: such a "name" is likely not a person's name.
+                F.when(names_any(F.col("text"), F.col("names")), "name_matches_mark"),
             ),
         )
         .drop("markdown", "facts_raw", "redactions", "localities"),

@@ -1,6 +1,8 @@
 # Handoff: sentencing models (part 2 of 4)
 
-Written 1 December 2026, 23:40, while the main training was still running. Project due about 14 December 2026.
+Updated 1 December 2026, 23:55. Project due about 14 December 2026.
+
+The owner is moving the computer from Windows to **CachyOS (Linux)**. The full training was **stopped on request** and must start again from zero. **Do not start any training until the owner asks.**
 
 ## Read first
 
@@ -20,40 +22,70 @@ Branch: `research/phobert-lightgbm-sentencing`.
 | 3. Colab runner | Done |
 | 4. LightGBM, scoring, SHAP | Done |
 | Whole-branch review (before training) | Done: no critical finding; see the ledger below |
-| 5. Steps 1 to 4: trial run | Passed (trial errors are not results; never report them) |
-| 5. Step 5: full main training | **Running** |
+| 5. Steps 1 to 4: trial run | Passed on Windows (trial errors are not results; never report them) |
+| 5. Step 5: full main training | **Stopped; start again from zero** |
 | 5. Steps 6 to 8: three copies, scoring, stop sessions | Not started |
 | 6. Report and README entry | Not started |
 
-Last full test run: 547 passed, ruff clean (code of commit `1e5f423`; later commits change documents only).
+Last full test run: 547 passed, ruff clean, on Windows (code of commit `1e5f423`; later commits change documents only). Not yet run on Linux.
 
-## The running job
+Nothing is running: the session `trainer` was stopped at 23:49 and `colab sessions` showed none. Balance: 555.66 units.
 
-- Started about 20:32 on 1 December from the owner's computer, on the owner's Colab session `trainer` (L4, 2.33 units per hour), with `--keep --hours 12`.
-- Output folder when it ends: `data/pipeline/models/main/`. Log: `data/pipeline/models/logs/main.log`.
-- First pass projection: 7.5 GPU hours for all four trainings.
-- Error on 2024 by pass, in months: 6.045, 6.036, 6.022, 6.020, 6.019. Pass 6 was at step 6,800 of 7,208. It stops two passes after the best one, at most 12.
-- Balance at 23:35: 556.05 units.
+## What the stopped training showed
 
-**Who may act.** The agent session that started the job drives it until the owner says that session has ended. Two agents must not start jobs or stop sessions at the same time.
+For planning only. Its model was not downloaded, so nothing from it is used.
 
-**The local runner downloads the results**, and only it knows to do so. Keep that computer on until `data/pipeline/models/main/metrics.json` exists. If the runner dies while the Colab session lives, download on the same computer after the job has finished (an earlier job in this project kept running after its local command stopped; this is not guaranteed):
+- L4, first-pass projection 7.5 GPU hours for all four trainings; one pass about 26 minutes.
+- Error on 2024 by pass, in months: 6.045, 6.036, 6.022, 6.020, 6.019, 6.021. It was in pass 7 when stopped, with pass 5 best.
+- It used about 7.6 units. A complete run of all four trainings is estimated at about 8 hours and 19 units on L4.
+- The upload in 3 parts, word splitting and training all worked on the full data. The end of a full main job (estimates and the download of the model) has run only in the trial.
 
-```bash
-python -c "import tempfile; from pathlib import Path; from scripts import run_colab; run_colab.download_results(('-s', 'trainer'), Path(tempfile.mkdtemp()), Path('data/pipeline/models/main'))"
-```
+## Set up on CachyOS
 
-Another computer is unlikely to reach a session started here.
+1. Get the code. The 27 newest commits exist only in the backup, unless the owner had them pushed. From the copied `data` folder:
 
-**A kept session uses units until it is stopped:** `colab stop -s trainer`, then check with `colab sessions` and `colab usage`.
+   ```bash
+   git clone data/pipeline/backup/repo.bundle -b research/phobert-lightgbm-sentencing fuzzy-doodle-sentencing
+   ```
 
-## What to do next
+   Then point `origin` back to the GitHub repository, put the copied `data/` folder in the project folder, and copy `data/pipeline/backup/untracked/docs/` over `docs/`.
+2. Check that the training input arrived unchanged:
 
-Below, `PY` is the project's Python with `PYTHONPATH="$PWD/data/sentencing/model-deps"` on the owner's computer, `V` is `data/sentencing/vncorenlp` and `M` is `data/pipeline/models`.
+   ```bash
+   sha256sum data/pipeline/runs/full-2/model.jsonl
+   # 535f2f41f370e1e82fa8542db8c7dd73d3fd1af297acff0534c2960cfb510ccf
+   ```
 
-1. Check `M/main/metrics.json`: `train_defendants` 57,657, `estimated_defendants` 14,253. Note `selected_epoch` (N) and `seconds_per_pass`.
-2. Budget: main's real time plus `3 × N × 2/3 × seconds_per_pass` must not pass 15 hours; otherwise ask the owner.
-3. Run copies 0, 1 and 2, one after another. With a running session, add `--session NAME --keep` to copies 0 and 1 and only `--session NAME` to copy 2, so that it stops. Without one, use `--gpu L4` (the design) or `--gpu A100` (allowed by the owner when L4 is unavailable).
+3. **Ask the owner before installing anything.** Needed: Python 3.13 with the packages in `pyproject.toml` (for example `uv sync --python 3.13`; check that a `.venv` results), and Google's tool (`uv tool install google-colab-cli`). The owner signs in to Google.
+4. Run the checks. `data/sentencing/model-deps/` holds Windows libraries: do not use it, and set no `PYTHONPATH`.
+
+   ```bash
+   .venv/bin/python -m pytest -q      # 547 passed on Windows
+   .venv/bin/python -m ruff check .
+   ```
+
+## Start the training from zero (when the owner asks)
+
+Below, `PY` is `.venv/bin/python`, `V` is `data/sentencing/vncorenlp` and `M` is `data/pipeline/models`. Run from the project folder. The runner needs a new or empty output folder.
+
+1. **Check Colab:** `colab sessions` and `colab usage`.
+2. **Short trial on the new computer** (a few units at most). The trial input exists: `M/trial/input.jsonl`. Use new folders:
+
+   ```bash
+   PY -m scripts.run_colab M/trial/input.jsonl --vncorenlp-dir V \
+     --output-dir M/trial-linux/main --job "scripts.text_estimates main"
+   ```
+
+3. **Main training:**
+
+   ```bash
+   PY -m scripts.run_colab data/pipeline/runs/full-2/model.jsonl --vncorenlp-dir V \
+     --output-dir M/main --job "scripts.text_estimates main" --hours 12
+   ```
+
+   Expected in `M/main/metrics.json`: `train_defendants` 57,657 and `estimated_defendants` 14,253. Note `selected_epoch` (N) and `seconds_per_pass`. The job stops itself if the four trainings are projected above 15 GPU hours; then ask the owner.
+4. **Budget:** main's real time plus `3 × N × 2/3 × seconds_per_pass` must not pass 15 hours; otherwise ask the owner.
+5. **Copies** 0, 1 and 2, one after another:
 
    ```bash
    PY -m scripts.run_colab data/pipeline/runs/full-2/model.jsonl --vncorenlp-dir V \
@@ -61,50 +93,53 @@ Below, `PY` is the project's Python with `PYTHONPATH="$PWD/data/sentencing/model
      --flags="--fold K --epochs N" --hours 9
    ```
 
-4. Score once. Nothing about the models may change after this, because it is the only scoring of 2025:
+6. **Score once.** Nothing about the models may change afterwards, because this is the only scoring of 2025:
 
    ```bash
    PY -m scripts.hybrid_sentencing data/pipeline/runs/full-2/model.jsonl \
      --estimates M/main M/copy0 M/copy1 M/copy2 --output-dir M/hybrid-1
    ```
 
-5. Confirm that no session is running and note the balance.
-6. Task 6 of the plan: the report `docs/sentencing-hybrid-results.md`. State which GPU ran each training, and the very short repeated texts (about 150 rows).
-7. Tell the owner every ruling and every deferred minor from the ledger, then offer the branch choices.
+7. Confirm that no session is running and note the balance.
+8. Task 6 of the plan: the report `docs/sentencing-hybrid-results.md`. State which GPU ran each training, and the very short repeated texts (about 150 rows).
+9. Tell the owner every ruling and every deferred minor from the ledger, then offer the branch choices.
+
+**GPUs and sessions.** The design says L4; the owner allows A100 when L4 is unavailable (`--gpu A100`, several times more units per hour). To use a session the owner started, add `--session NAME`; add `--keep` to leave it for the next job. A kept session uses units until `colab stop -s NAME`; the last job runs without `--keep`.
 
 ## Practical lessons
 
 - GPUs are often unavailable ("Service Unavailable"). Nothing is charged for a refused request. Do not retry in a long loop without the owner's permission.
 - Give a long background command a time limit longer than the job (13 hours was used), or it may be stopped early.
-- The owner's computer stops background jobs when memory is low, for example while a game runs.
-- Windows once blocked `colab.exe`; it worked again on 1 December. Never turn off or change Windows security settings, and ask the owner before starting the tool any other way.
+- The local runner downloads the results when the job ends, so the computer must stay on and awake until then.
+- If the local runner dies while its Colab session lives, the results can be fetched on the same computer after the job has finished (this worked once in this project; not guaranteed):
+
+  ```bash
+  .venv/bin/python -c "import tempfile; from pathlib import Path; from scripts import run_colab; run_colab.download_results(('-s', 'SESSION'), Path(tempfile.mkdtemp()), Path('data/pipeline/models/main'))"
+  ```
+
 - Read judgment files line by line or split on `\n` only; the text holds other line separator characters.
 
-## Moving to another computer
+## The data
 
-`data/` is not in Git and must never be committed. It holds private judgment text. Copy it yourself, for example by USB drive; nothing goes to Google Drive.
+`data/` is not in Git and must never be committed. It holds private judgment text (about 10 GB). The owner copies it; nothing goes to Google Drive.
 
-| Folder | Size | Needed for |
-|---|---|---|
-| `data/pipeline/runs/full-2/` | about 460 MB | Training input and hand-label scoring |
-| `data/pipeline/models/` | main model about 520 MB, once downloaded | Estimates, models, scoring |
-| `data/sentencing/vncorenlp/` | 27 MB | Word splitting on Colab |
-| `data/pipeline/labels-300-v2/` | 37 MB | The group's hand labels |
-
-**The input file must be exactly the same one.** All four trainings and the scoring check its SHA-256:
-`535f2f41f370e1e82fa8542db8c7dd73d3fd1af297acff0534c2960cfb510ccf` (`data/pipeline/runs/full-2/model.jsonl`). A rebuilt dataset may not match.
-
-Also needed there: Python 3.13 with the packages of `pyproject.toml`, and Google's `colab` tool signed in by the owner. Ask the owner before installing anything. `data/sentencing/model-deps/` holds Windows libraries for the owner's computer only.
+| Folder | Needed for |
+|---|---|
+| `data/pipeline/runs/full-2/` | Training input and hand-label scoring |
+| `data/pipeline/labels-300-v2/` | The group's hand labels |
+| `data/pipeline/models/` | Trial files (no full model yet) |
+| `data/pipeline/backup/` | Git bundle of the repository and the files Git does not track |
+| `data/sentencing/` | Word splitter, the earlier study, its demo model and its hand checks |
 
 ## Rules that stay in force
 
 - Judgment text goes only to temporary Colab sessions; nothing in Google Drive. The owner signs in; the assistant never handles a password or sign-in code. Stop sessions at the end of each working period.
 - Never commit `data/`; never overwrite or delete an existing file under it. New output goes under `data/pipeline/`.
 - No names or judgment excerpts in code, tests, documents or console output. Test inputs are invented.
-- On the owner's computer, install and change nothing, including the original project folder; no `uv sync` or `uv run`.
+- Ask before installing or changing anything on the owner's computer. Never turn off or change security settings of the operating system.
 - Commit locally, ending with a `Co-Authored-By:` line for the assistant's model. Push, merge or open a pull request only when the owner asks. The GitHub repository is public.
 - Never merge this branch into `tutor/rag` (it would delete that project). Merging into `master` would remove files there.
-- Do not add `docs/sentencing-dataset-*.md`. Plans were kept out of Git until the owner asked for this one.
+- Do not add `docs/sentencing-dataset-*.md`. Of the plans, only the models plan was asked to be in Git.
 - Do not publish the model.
 - Only the owner's group fills in hand labels.
 - The owner reads simple English more easily. The owner asked that DRY, KISS and YAGNI be followed.
@@ -122,7 +157,7 @@ Also needed there: Python 3.13 with the packages of `pyproject.toml`, and Google
 
 ## Ledger (copy)
 
-The working ledger is `.superpowers/sdd/2026-12-01-sentencing-models/progress.md`, which Git ignores. On a new computer, recreate it from this copy. The workflow used is the `superpowers:executing-plans` skill ("native").
+The working ledger is `.superpowers/sdd/2026-12-01-sentencing-models/progress.md`, which Git ignores. On the new system, recreate it from this copy. The workflow used is the `superpowers:executing-plans` skill ("native").
 
 ```text
 # SDD ledger — plan: docs/superpowers/plans/2026-12-01-sentencing-models.md
@@ -161,4 +196,6 @@ Final: minor (deferred): the projected hours leave out segmentation, estimating 
 Task 5: Ruling: owner chose A100 instead of the spec's L4, which was unavailable (4 of 5 requests, plus the owner's own) — same code, bf16 as on L4 — several times more units per hour; all four trainings and the report must say which GPU ran
 Task 5: Ruling: added run_colab --keep (kept only if the job finished) — GPUs are rarely free, so one session should serve several jobs; added after the final review, with tests failing first — a kept session uses units until stopped, so it must be stopped after the last job
 Task 5: trial passed (main on L4, copy0 on A100, copies 1-2 on session trainer L4, scoring); balance 563.23
+Task 5: owner asked for the plan and a handoff to be committed so another agent can continue (overrides 'do not add plans' for this plan)
+Task 5: full main training stopped in pass 7 at the owner's request (move to CachyOS); session stopped, nothing downloaded, balance 555.66; start again from zero when the owner asks
 ```

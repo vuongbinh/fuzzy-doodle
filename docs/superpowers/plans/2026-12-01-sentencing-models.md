@@ -605,7 +605,7 @@ Expected: `metrics.json`, `estimates.jsonl` with 140 lines, `model/`. In `train.
 `$PY -m scripts.hybrid_sentencing $M/trial/input.jsonl --estimates $M/trial/main $M/trial/copy0 $M/trial/copy1 $M/trial/copy2 --output-dir $M/trial/hybrid`
 Expected: `metrics.json` in every folder. Do not report trial errors as results.
 
-- [ ] **Step 5: Full main job** (running since 1 December 20:32)
+- [ ] **Step 5: Full main job** (stopped on 1 December for a change of operating system; start again from zero, see the handoff for Linux commands)
 
 Run: `$PY -m scripts.run_colab data/pipeline/runs/full-2/model.jsonl --vncorenlp-dir $V --output-dir $M/main --job "scripts.text_estimates main" --hours 12`
 Expected: the projection after pass 1 is at most 15 hours (otherwise the job stops: ask the owner). `metrics.json`: `train_defendants` is 57,657, `estimated_defendants` is 14,253. Report the projected hours and the units used.

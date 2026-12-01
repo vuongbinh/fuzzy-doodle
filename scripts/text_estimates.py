@@ -35,6 +35,8 @@ from src.sentencing_checks import label_status
 # Seven passes for the main model, and three copies of five on two thirds.
 PROJECTED_PASSES = 17
 HOUR_LIMIT = 15
+# Not the whole folder: on Colab the job log is already in it.
+OUTPUTS = ("metrics.json", "estimates.jsonl", "model")
 # Invented. The two marks must still differ after word segmentation.
 MARKS_SENTENCE = "[BỊ CÁO] gặp [BỊ CÁO KHÁC]."
 
@@ -174,8 +176,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     args.output_dir = args.output_dir.resolve()
-    if (args.output_dir / "metrics.json").exists():
-        parser.error(f"{args.output_dir} already holds results")
+    if any((args.output_dir / name).exists() for name in OUTPUTS):
+        parser.error(f"{args.output_dir} already holds earlier output")
     pin_revision(args)
     device = "cuda" if torch.cuda.is_available() else "cpu"
     try:

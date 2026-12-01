@@ -320,8 +320,8 @@ def main(argv=None):
     )
     parser.add_argument("--output-dir", required=True, type=Path)
     args = parser.parse_args(argv)
-    if (args.output_dir / "metrics.json").exists():
-        parser.error(f"{args.output_dir} already holds results")
+    if args.output_dir.exists() and any(args.output_dir.iterdir()):
+        parser.error(f"{args.output_dir} is not empty")
     try:
         cases = read_cases(args.input)
         train, validation, later = split_cases(cases)

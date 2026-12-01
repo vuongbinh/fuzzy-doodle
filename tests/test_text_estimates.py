@@ -134,3 +134,22 @@ def test_existing_results_are_not_overwritten(tmp_path, tiny_model):
     with pytest.raises(SystemExit):
         run(tmp_path, tiny_model, "main")
     assert (tmp_path / "main/metrics.json").read_text("utf-8") == "kept"
+
+
+@pytest.mark.parametrize("left", ["estimates.jsonl", "model"])
+def test_a_folder_left_by_a_failed_run_is_not_reused(
+    tmp_path, tiny_model, capsys, left
+):
+    (tmp_path / "main").mkdir()
+    (tmp_path / "main" / left).write_text("kept", "utf-8")
+    with pytest.raises(SystemExit):
+        run(tmp_path, tiny_model, "main")
+    assert (tmp_path / "main" / left).read_text("utf-8") == "kept"
+    assert "earlier output" in capsys.readouterr().err
+
+
+def test_the_log_the_colab_machine_opens_first_is_no_obstacle(tmp_path, tiny_model):
+    (tmp_path / "copy").mkdir()
+    (tmp_path / "copy/train.log").write_text("log", "utf-8")
+    output = run(tmp_path, tiny_model, "copy", "--fold", "0", "--epochs", "1")
+    assert (output / "metrics.json").exists()

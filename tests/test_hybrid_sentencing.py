@@ -224,3 +224,15 @@ def test_scoring_writes_models_predictions_and_a_report(tmp_path):
 
     with pytest.raises(SystemExit):
         score(path, folders, output)
+
+
+def test_scoring_never_writes_into_a_folder_that_holds_files(tmp_path, capsys):
+    path, folders = make_inputs(tmp_path)
+    output = tmp_path / "taken"
+    output.mkdir()
+    (output / "estimates.jsonl").write_text("kept", "utf-8")
+    with pytest.raises(SystemExit):
+        score(path, folders, output)
+    assert [item.name for item in output.iterdir()] == ["estimates.jsonl"]
+    assert (output / "estimates.jsonl").read_text("utf-8") == "kept"
+    assert "not empty" in capsys.readouterr().err

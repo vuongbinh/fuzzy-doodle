@@ -27,6 +27,7 @@ from scripts.finetune_sentencing import (
     save,
 )
 from scripts.hybrid_cases import FOLDS, file_sha256, fold_of, read_cases, split_cases
+from scripts.prepare_sentencing import write_jsonl
 from scripts.train_sentencing import VALIDATION_START, word_segmenter
 from src.sentencing_checks import label_status
 
@@ -130,15 +131,17 @@ def train_copy(args, train, device):
 
 
 def _write(args, trained, estimated, values, extra) -> None:
-    args.output_dir.mkdir(parents=True, exist_ok=True)
-    with (args.output_dir / "estimates.jsonl").open("w", encoding="utf-8") as stream:
-        for row, value in zip(estimated, values, strict=True):
-            line = {
+    write_jsonl(
+        args.output_dir / "estimates.jsonl",
+        (
+            {
                 "doc_name": row.doc_name,
                 "defendant_id": row.defendant_id,
                 "estimate": float(value),
             }
-            stream.write(json.dumps(line, ensure_ascii=False) + "\n")
+            for row, value in zip(estimated, values, strict=True)
+        ),
+    )
     metrics = {
         "stage": args.stage,
         "input_sha256": file_sha256(args.input),

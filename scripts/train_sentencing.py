@@ -10,6 +10,7 @@ from itertools import combinations
 import json
 from operator import itemgetter
 import os
+import re
 from pathlib import Path
 from statistics import median
 
@@ -45,6 +46,7 @@ class Case:
     mitigating_count: int | None = None
     defendant_id: str | None = None
     reviewed: bool = False
+    group: str | None = None
 
 
 def load_cases(path: Path) -> list[Case]:
@@ -72,18 +74,23 @@ def load_cases(path: Path) -> list[Case]:
                 reviewed = row.get("reviewed", False)
                 if type(reviewed) is not bool:
                     raise ValueError("expected a boolean reviewed flag")
+                group = row.get("group")
+                if group is not None and not is_text(group):
+                    raise ValueError("expected a nonempty offence group")
                 cases.append(
                     Case(
                         row["doc_name"],
                         date.fromisoformat(row["issued_date"]),
                         row["province"],
                         row["offense"],
-                        row["article"],
+                        # The same clause is sometimes written 173.01.
+                        re.sub(r"(?<=\.)0+(?=\d)", "", row["article"]),
                         float(months),
                         row["text"],
                         *counts,
                         defendant_id,
                         reviewed,
+                        group,
                     )
                 )
             except (KeyError, OverflowError, TypeError, ValueError) as exc:
@@ -328,6 +335,7 @@ def residual_rows(rows: list[Case], predictions: dict) -> list[dict]:
             "province": row.province,
             "offense": row.offense,
             "article": row.article,
+            "group": row.group,
             "actual_months": row.months,
             "predicted_months": float(predictions[reference][index]),
             "residual_months": float(row.months - predictions[reference][index]),

@@ -351,9 +351,26 @@ def _write(output_dir: Path, metrics: dict, residuals: list[dict]) -> None:
     )
 
 
-def train(args, earlier, validation, test, device) -> None:
+def model_settings(args, epochs: int, trained_before: str, cases) -> dict:
+    """What is stored with a model, beside what `save` adds."""
     import transformers
 
+    return {
+        **FIXED_SETTINGS,
+        "model": args.model,
+        "revision": args.revision,
+        "epochs": epochs,
+        "trained_before": trained_before,
+        "labels": label_status(row.reviewed for row in cases),
+        "versions": {
+            "python": platform.python_version(),
+            "torch": torch.__version__,
+            "transformers": transformers.__version__,
+        },
+    }
+
+
+def train(args, earlier, validation, test, device) -> None:
     before_test = earlier + validation
     segment = word_segmenter(args.vncorenlp_dir)
     tokenizer = _load_tokenizer(args.model, args.revision)
@@ -383,19 +400,7 @@ def train(args, earlier, validation, test, device) -> None:
     print(f"selected {selected} epochs; training on all earlier cases", flush=True)
 
     fitted = fit(before_test, chunks, *common, selected, device, use_facts=args.facts)
-    settings = {
-        **FIXED_SETTINGS,
-        "model": args.model,
-        "revision": args.revision,
-        "epochs": selected,
-        "trained_before": TEST_START.isoformat(),
-        "labels": label_status(row.reviewed for row in before_test),
-        "versions": {
-            "python": platform.python_version(),
-            "torch": torch.__version__,
-            "transformers": transformers.__version__,
-        },
-    }
+    settings = model_settings(args, selected, TEST_START.isoformat(), before_test)
     model_dir = args.output_dir / "model"
     save(fitted, model_dir, settings)
     del fitted
@@ -446,6 +451,27 @@ def evaluate_saved(args, device) -> None:
     _write(args.output_dir, metrics, residuals)
 
 
+def add_input_arguments(command) -> None:
+    command.add_argument("input", type=Path, help="Curated defendant JSONL")
+    command.add_argument("--output-dir", required=True, type=Path)
+    segmentation = command.add_mutually_exclusive_group(required=True)
+    segmentation.add_argument("--word-segmented", action="store_true")
+    segmentation.add_argument(
+        "--vncorenlp-dir", type=Path, help="Existing VnCoreNLP model directory"
+    )
+
+
+def add_model_arguments(command) -> None:
+    command.add_argument("--model", default=DEFAULT_PHOBERT)
+    command.add_argument("--revision", help="Hugging Face model commit or tag")
+
+
+def pin_revision(args) -> None:
+    """The default model is used at one fixed revision unless another is named."""
+    if args.revision is None and args.model == DEFAULT_PHOBERT:
+        args.revision = DEFAULT_PHOBERT_REVISION
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -453,15 +479,8 @@ def main(argv=None):
     scoring = commands.add_parser("evaluate", help="Score a saved model")
     scoring.add_argument("model_dir", type=Path)
     for command in (training, scoring):
-        command.add_argument("input", type=Path, help="Curated defendant JSONL")
-        command.add_argument("--output-dir", required=True, type=Path)
-        segmentation = command.add_mutually_exclusive_group(required=True)
-        segmentation.add_argument("--word-segmented", action="store_true")
-        segmentation.add_argument(
-            "--vncorenlp-dir", type=Path, help="Existing VnCoreNLP model directory"
-        )
-    training.add_argument("--model", default=DEFAULT_PHOBERT)
-    training.add_argument("--revision", help="Hugging Face model commit or tag")
+        add_input_arguments(command)
+    add_model_arguments(training)
     training.add_argument(
         "--facts", action="store_true", help="Also give the model the extracted facts"
     )
@@ -475,8 +494,7 @@ def main(argv=None):
         if args.command == "evaluate":
             evaluate_saved(args, device)
             return
-        if args.revision is None and args.model == DEFAULT_PHOBERT:
-            args.revision = DEFAULT_PHOBERT_REVISION
+        pin_revision(args)
         before, test = temporal_split(load_cases(args.input), TEST_START)
         earlier, validation = temporal_split(before, VALIDATION_START)
         train(args, earlier, validation, test, device)

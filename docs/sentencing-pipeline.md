@@ -277,23 +277,28 @@ Only the project group fills in the labels. The sheet has 300 judgments, 75 per
 group, from different years, and none of the 5,000 judgments used to develop the
 rules.
 
-1. Open `data/pipeline/labels-300/sheet.jsonl`. Each line is one judgment.
-2. Read the file in `judgment_file`. In `defendants`, add one entry for **every
-   defendant who was sentenced**:
-   `{"article": "173.1", "sentence_type": "prison", "months": 12}`
+1. Open `data/pipeline/labels-300-v2/sheet.jsonl`. Each line is one judgment.
+2. Read the file in `judgment_file` and the file in `text_file` (what a model
+   sees). The text file has one numbered text for each defendant the pipeline
+   kept. In each text, `[BỊ CÁO]` is the defendant that text is about.
+3. In `defendants`, add one entry for **every defendant who was sentenced**:
+   `{"text": 1, "article": "173.1", "sentence_type": "prison", "months": 12}`
+   - `text`: the number of the text in which this person is `[BỊ CÁO]`, or
+     `null` if no text is about them. Use each number at most once.
    - `article`: article and clause the prosecutor **charged** (for several
      offences, the first one).
    - `sentence_type`: `prison`, `suspended`, `community`, `fine` or `other`.
-   - `months`: length in months; `null` only for `fine` or `other`.
-3. Read the file in `text_file` (what a model sees). Set `leaked_outcome` to
-   `true` if it shows the verdict, the sentence or the court's choice of article,
-   otherwise `false`.
-4. If a defendant's name is still visible in that text, note it for the group.
-5. Do not open `labels-predicted.jsonl` before all labels are done.
-6. When all 300 are filled:
+   - `months`: length in months; `null` only for `fine` or `other`. For a
+     suspended sentence, give the **prison term**, not the probation period.
+4. Set `leaked_outcome` to `true` if a text shows the verdict, the sentence or the
+   court's choice of article, otherwise `false`.
+5. If a defendant's name, or part of it, is still visible in a text, note it for
+   the group.
+6. Do not open `labels-predicted.jsonl` before all labels are done.
+7. When all 300 are filled:
 
 ```bash
-uv run python -m scripts.pipeline_labels score data/pipeline/labels-300/sheet.jsonl data/pipeline/runs/full-1/labels-predicted.jsonl --output data/pipeline/labels-300/score.json
+uv run python -m scripts.pipeline_labels score data/pipeline/labels-300-v2/sheet.jsonl data/pipeline/runs/full-2/labels-predicted.jsonl --output data/pipeline/labels-300-v2/score.json
 ```
 
 The score gives the share of correct article, sentence type and months, missing

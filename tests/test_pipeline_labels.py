@@ -26,8 +26,13 @@ def predicted(doc_name, number, article="BLHS2015:173.1", kind="prison", months=
     }
 
 
-def entry(article="173.1", kind="prison", months=12):
-    return {"article": article, "sentence_type": kind, "months": months}
+def entry(article="173.1", kind="prison", months=12, text=1):
+    return {
+        "text": text,
+        "article": article,
+        "sentence_type": kind,
+        "months": months,
+    }
 
 
 def labelled(doc_name, *entries, leaked=False):
@@ -55,11 +60,11 @@ def test_matching_labels_score_in_full_whatever_the_order():
         [
             labelled(
                 "a",
-                entry("249.2", "suspended", 24),
+                entry("249.2", "suspended", 24, text=2),
                 entry("BLHS2015:173.1"),
             )
         ],
-        [predicted("a", 1), predicted("a", 2, "BLHS2015:249.2", "suspended", 24.0)],
+        [predicted("a", 2, "BLHS2015:249.2", "suspended", 24.0), predicted("a", 1)],
     )
     assert result == {
         "judgments": 1,
@@ -93,13 +98,30 @@ def test_missing_extra_and_left_out_defendants_are_told_apart():
     left = {"doc_name": "a", "defendant_id": "2", "left_out": "charge_missing"}
     result = score(
         [
-            labelled("a", entry(), entry(months=6), entry(months=8)),
+            labelled(
+                "a", entry(), entry(months=6, text=None), entry(months=8, text=None)
+            ),
             labelled("b", entry()),
         ],
         [predicted("a", 1), left, predicted("b", 1), predicted("b", 2, months=99)],
     )
     assert (result["missing"], result["extra"], result["left_out"]) == (1, 1, 1)
     assert result["compared"] == 2 and result["all_correct"] == 1.0
+
+
+def test_terms_swapped_between_two_defendants_are_wrong():
+    result = score(
+        [labelled("a", entry(months=12, text=1), entry(months=24, text=2))],
+        [predicted("a", 1, months=24.0), predicted("a", 2, months=12.0)],
+    )
+    assert result["months_correct"] == 0.0 and result["all_correct"] == 0.0
+
+
+@pytest.mark.parametrize("numbers", [(0,), (3,), (1, 1)])
+def test_a_text_number_that_cannot_be_right_is_refused(numbers):
+    entries = [entry(text=number) for number in numbers]
+    with pytest.raises(ValueError, match="Wrong text number in row a"):
+        score([labelled("a", *entries)], [predicted("a", 1), predicted("a", 2)])
 
 
 @pytest.mark.parametrize(
@@ -111,6 +133,9 @@ def test_missing_extra_and_left_out_defendants_are_told_apart():
         labelled("a", entry(article="")),
         labelled("a", entry(months=None)),
         labelled("a", entry(kind="fine", months="none")),
+        labelled("a", entry(text="1")),
+        labelled("a", entry(text=True)),
+        labelled("a", {"article": "173.1", "sentence_type": "prison", "months": 12}),
     ],
 )
 def test_an_unfinished_or_invalid_label_is_refused(row):

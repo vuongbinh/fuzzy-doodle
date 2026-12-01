@@ -5,7 +5,6 @@ import json
 from pathlib import Path
 
 import numpy as np
-from scipy.optimize import linear_sum_assignment
 
 from scripts.check_samples import article_without_year
 from scripts.prepare_sentencing import read_jsonl, write_jsonl
@@ -47,7 +46,7 @@ def sheet(samples: list[dict], output_dir: Path) -> list[dict]:
 
 
 def _labels(row: dict) -> list[tuple]:
-    """The (article, type, months) of each labelled defendant, if complete."""
+    """The text number and (article, type, months) of each label, if complete."""
     unfinished = ValueError(f"Unreviewed row {row['doc_name']}")
     entries = row.get("defendants")
     if not entries or type(row.get("leaked_outcome")) is not bool:
@@ -55,22 +54,26 @@ def _labels(row: dict) -> list[tuple]:
     labels = []
     for item in entries:
         article, kind = item.get("article"), item.get("sentence_type")
-        months = item.get("months")
+        months, text = item.get("months"), item.get("text")
         timed = is_finite_number(months) and months >= 0
+        # `text` must be written, as a number or as null.
+        if "text" not in item or not (text is None or type(text) is int):
+            raise unfinished
         if not (is_text(article) and kind in TYPES):
             raise unfinished
         if not (timed or (months is None and kind in UNTIMED)):
             raise unfinished
-        labels.append((article_without_year(article), kind, months))
+        labels.append((text, (article_without_year(article), kind, months)))
     return labels
 
 
 def score(sheet_rows: list[dict], predicted: list[dict]) -> dict:
     """How often the pipeline agrees with the labels, defendant by defendant.
 
-    Within a judgment each labelled defendant is paired with one pipeline row so
-    that as many fields as possible agree. Labelled defendants without a row are
-    first explained by those the pipeline counted as left out, then are missing.
+    A label's `text` is the number of the model text about that defendant; text N
+    belongs to the judgment's N-th pipeline row. Labelled defendants without a
+    text are first explained by those the pipeline counted as left out, then are
+    missing.
     """
     rows, left_out = {}, {}
     for item in predicted:
@@ -79,7 +82,8 @@ def score(sheet_rows: list[dict], predicted: list[dict]) -> dict:
             left_out[item["doc_name"]] = left_out.get(item["doc_name"], 0) + 1
         else:
             article = article_without_year(item["article"])
-            found.append((article, item["sentence_type"], item["months"]))
+            values = (article, item["sentence_type"], item["months"])
+            found.append((int(item["defendant_id"]), values))
     agreed = []
     labelled = missing = extra = explained = 0
     leaked = []
@@ -88,20 +92,23 @@ def score(sheet_rows: list[dict], predicted: list[dict]) -> dict:
         labels = _labels(row)
         if doc_name not in rows:
             raise ValueError(f"No prediction for {doc_name}")
-        found = rows[doc_name]
-        same = np.array(
-            [[[a == b for a, b in zip(x, y)] for y in found] for x in labels]
-        ).reshape(len(labels), len(found), len(FIELDS))
-        # All three agreeing outweighs any number of partial agreements.
-        worth = same.sum(axis=2) + 100 * same.all(axis=2)
-        pairs = linear_sum_assignment(worth, maximize=True)
-        agreed += [same[i, j] for i, j in zip(*pairs)]
-        unpaired = len(labels) - len(pairs[0])
+        found = [values for _, values in sorted(rows[doc_name])]
+        used = [text for text, _ in labels if text is not None]
+        if len(set(used)) != len(used) or not all(
+            1 <= text <= len(found) for text in used
+        ):
+            raise ValueError(f"Wrong text number in row {doc_name}")
+        agreed += [
+            [a == b for a, b in zip(values, found[text - 1])]
+            for text, values in labels
+            if text is not None
+        ]
+        unpaired = len(labels) - len(used)
         counted = min(unpaired, left_out.get(doc_name, 0))
         labelled += len(labels)
         explained += counted
         missing += unpaired - counted
-        extra += len(found) - len(pairs[0])
+        extra += len(found) - len(used)
         leaked.append(row["leaked_outcome"])
     if not agreed:
         raise ValueError("No labelled defendant has a pipeline row")

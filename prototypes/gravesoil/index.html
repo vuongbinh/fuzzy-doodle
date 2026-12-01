@@ -1,0 +1,1419 @@
+<!doctype html>
+<!-- PROTOTYPE - NOT FOR PRODUCTION -->
+<!-- Question: Is raising corruption a tempting and dangerous choice every time? -->
+<!-- Date: 2026-12-01 -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Gravesoil</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #05060d; overflow: hidden; }
+  body { -webkit-user-select: none; user-select: none; }
+  canvas { display: block; margin: 0 auto; touch-action: none; -webkit-tap-highlight-color: transparent; }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<script src="config.js"></script>
+<script>
+'use strict';
+// ---- Built to be checked ----------------------------------------------------------------
+const params = new URLSearchParams(location.search);
+const tune = new Proxy({}, { get: (_, k) => CONFIG[k].value }); // live: tune.grow_time is CONFIG.grow_time.value
+const STEP = 1 / 60;            // simulation step in seconds
+const W = 270, H = 480;         // logical size: one upright pixel screen
+const clock = window.GAME_CLOCK || { now: () => performance.now() / 1000 }; // a check may inject one
+function mulberry(s) {
+  return () => {
+    s = (s + 0x6D2B79F5) | 0;
+    let t = Math.imul(s ^ (s >>> 15), s | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+let rng = mulberry(1);          // every gameplay random call
+let vr = mulberry(7);           // looks only (particles), so effects never move gameplay
+const events = [];
+
+// ---- Screen: whole-number scale in device pixels ----------------------------------------
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+function fit() {
+  const dpr = devicePixelRatio || 1;
+  const k = Math.min(innerWidth / W, innerHeight / H);
+  const n = Math.floor(k * dpr + 0.001);
+  const whole = n >= 1 && n / dpr >= k * 0.9;
+  const m = whole ? n : Math.max(1, Math.ceil(k * dpr)); // backing pixels per game pixel
+  const sc = whole ? n / dpr : k;
+  canvas.width = W * m; canvas.height = H * m;
+  canvas.style.width = (W * sc) + 'px'; canvas.style.height = (H * sc) + 'px';
+  canvas.style.marginTop = Math.max(0, Math.floor((innerHeight - H * sc) / 2)) + 'px';
+  canvas.style.imageRendering = whole ? 'pixelated' : 'auto';
+  ctx.setTransform(m, 0, 0, m, 0, 0); ctx.imageSmoothingEnabled = false;
+}
+addEventListener('resize', fit); fit();
+
+const C = {
+  night: '#0b0d1a', night2: '#11152a', panel: '#141830', panel2: '#1c2142', edge: '#343c70',
+  bone: '#e8dfc8', dim: '#9aa0c4', faint: '#6c739c', green: '#7ee04a', greenD: '#2f6a30',
+  amber: '#ffb347', amberD: '#6e4018', red: '#ee5058', redD: '#6c1824', purple: '#c58cff',
+  iron: '#9fc0e8', ember: '#ff8a2a', black: '#05060d',
+};
+function rect(x, y, w, h, c) { ctx.fillStyle = c; ctx.fillRect(x | 0, y | 0, w | 0, h | 0); }
+function frameRect(x, y, w, h, c) { rect(x, y, w, 1, c); rect(x, y + h - 1, w, 1, c); rect(x, y, 1, h, c); rect(x + w - 1, y, 1, h, c); }
+function box(x, y, w, h, fill, edge) { rect(x, y, w, h, C.black); rect(x + 1, y + 1, w - 2, h - 2, fill); frameRect(x + 1, y + 1, w - 2, h - 2, edge); }
+
+// ---- Pixel font, 5x7 ----------------------------------------------------------------------
+const GLYPHS = {
+  A:'0E11111F111111',B:'1E11111E11111E',C:'0E11101010110E',D:'1E11111111111E',E:'1F10101E10101F',F:'1F10101E101010',
+  G:'0E11101711110F',H:'1111111F111111',I:'0E04040404040E',J:'0702020202120C',K:'11121418141211',L:'1010101010101F',
+  M:'111B1515111111',N:'11191513111111',O:'0E11111111110E',P:'1E11111E101010',Q:'0E11111115120D',R:'1E11111E141211',
+  S:'0F10100E01011E',T:'1F040404040404',U:'1111111111110E',V:'11111111110A04',W:'1111111515150A',X:'11110A040A1111',
+  Y:'11110A04040404',Z:'1F01020408101F',0:'0E11131519110E',1:'040C040404040E',2:'0E11010204081F',3:'1F02040201110E',
+  4:'02060A121F0202',5:'1F101E0101110E',6:'0608101E11110E',7:'1F010204080808',8:'0E11110E11110E',9:'0E11110F01020C',
+  '.':'00000000000C0C',',':'000000000C0408',':':'000C0C000C0C00','!':'04040404040004','?':'0E110102040004',
+  '+':'0004041F040400','-':'0000001F000000','/':'01010204081010','%':'18190204081303','>':'08040201020408',
+  '<':'02040810080402','(':'02040808080402',')':'08040202020408',"'":'04040800000000','=':'00001F001F0000',
+  '*':'0004150E150400',
+};
+const GKEYS = Object.keys(GLYPHS), atlases = {};
+function upscale(g) { // doubles a grid of characters, rounding the diagonals
+  const h = g.length, w = g[0].length, out = [];
+  const at = (x, y) => (y >= 0 && y < h && x >= 0 && x < w) ? g[y][x] : '.';
+  for (let y = 0; y < h; y++) {
+    let top = '', low = '';
+    for (let x = 0; x < w; x++) {
+      const P = at(x, y), A = at(x, y - 1), Bq = at(x + 1, y), Cq = at(x - 1, y), D = at(x, y + 1);
+      top += (Cq === A && Cq !== D && A !== Bq ? A : P) + (A === Bq && A !== Cq && Bq !== D ? Bq : P);
+      low += (D === Cq && D !== Bq && Cq !== A ? Cq : P) + (Bq === D && Bq !== A && D !== Cq ? D : P);
+    }
+    out.push(top, low);
+  }
+  return out;
+}
+function atlas(color, k) {
+  const key = color + k;
+  if (atlases[key]) return atlases[key];
+  const a = document.createElement('canvas'); a.width = GKEYS.length * 5 * k; a.height = 7 * k;
+  const g = a.getContext('2d'); g.fillStyle = color;
+  GKEYS.forEach((ch, i) => {
+    let grid = [];
+    for (let r = 0; r < 7; r++) {
+      const bits = parseInt(GLYPHS[ch].substr(r * 2, 2), 16);
+      grid.push([0, 1, 2, 3, 4].map(c => bits & (16 >> c) ? '#' : '.').join(''));
+    }
+    for (let n = 1; n < k; n *= 2) grid = upscale(grid);
+    grid.forEach((row, y) => { for (let x = 0; x < row.length; x++) if (row[x] === '#') g.fillRect(i * 5 * k + x, y, 1, 1); });
+  });
+  return (atlases[key] = a);
+}
+const textW = (s, k = 1) => String(s).length * 6 * k - k;
+function text(s, x, y, color = C.bone, k = 1, align = 'center') { // y is the top of the letters
+  s = String(s).toUpperCase();
+  let px = Math.round(align === 'center' ? x - textW(s, k) / 2 : align === 'right' ? x - textW(s, k) : x);
+  const dark = atlas(C.black, k), lit = atlas(color, k);
+  for (const pass of [[dark, k > 1 ? 2 : 1], [lit, 0]]) {
+    let cx = px + pass[1];
+    for (const ch of s) {
+      const i = GKEYS.indexOf(ch);
+      if (i >= 0) ctx.drawImage(pass[0], i * 5 * k, 0, 5 * k, 7 * k, cx, (y | 0) + pass[1], 5 * k, 7 * k);
+      cx += 6 * k;
+    }
+  }
+}
+function fmt(n, dec = false) {
+  if (!isFinite(n)) return '0';
+  if (n < 1000) return dec && n < 100 && n % 1 > 0.05 ? n.toFixed(1) : String(Math.floor(n + 1e-6));
+  const U = ['K', 'M', 'B', 'T', 'QA', 'QI', 'SX', 'SP'];
+  let i = -1; while (n >= 1000 && i < U.length - 1) { n /= 1000; i++; }
+  const d = n < 10 ? 2 : n < 100 ? 1 : 0, p = Math.pow(10, d);
+  return (Math.floor(n * p) / p).toFixed(d) + U[i];
+}
+
+// ---- Sprites: pixel maps with a one-pixel dark outline -------------------------------------
+const PAL = {
+  b:'#e8dfc8', B:'#a2967e', g:'#8cf05a', G:'#3f7a38', a:'#ffb347', A:'#9a5a22', r:'#ee4850', R:'#7c1c2a',
+  s:'#a8b6d0', S:'#556282', c:'#46548c', C:'#273058', d:'#5a4048', D:'#2e2230', p:'#b87ce8', P:'#5e3a8c',
+  f:'#86aa76', F:'#4c6a4c', w:'#ffffff', k:'#07070f',
+};
+function sprite(source, swap = {}, k = 1) {
+  const wide = Math.max(...source.map(r => r.length));
+  let rows = source.map(r => r.padEnd(wide, '.'));
+  for (let n = 1; n < k; n *= 2) rows = upscale(rows);
+  const w = rows[0].length, h = rows.length;
+  const get = (x, y) => (y >= 0 && y < h && x >= 0 && x < rows[y].length && rows[y][x] !== '.') ? rows[y][x] : null;
+  const make = tint => {
+    const c = document.createElement('canvas'); c.width = w + 2; c.height = h + 2;
+    const g = c.getContext('2d');
+    for (let y = -1; y <= h; y++) for (let x = -1; x <= w; x++) {
+      const p = get(x, y);
+      let col = null;
+      if (p) col = tint || swap[p] || PAL[p];
+      else if (get(x - 1, y) || get(x + 1, y) || get(x, y - 1) || get(x, y + 1)) col = tint ? null : PAL.k;
+      if (col) { g.fillStyle = col; g.fillRect(x + 1, y + 1, 1, 1); }
+    }
+    return c;
+  };
+  return { img: make(null), white: make('#ffffff'), shade: make('#1b1e3a'), w: w + 2, h: h + 2 };
+}
+function draw(spr, cx, by, k = 1, o = {}) { // centred on cx, standing on by
+  const img = o.white ? spr.white : o.shade ? spr.shade : spr.img;
+  const x = Math.round(cx - spr.w * k / 2), y = Math.round(by - spr.h * k);
+  ctx.save();
+  if (o.alpha != null) ctx.globalAlpha = o.alpha;
+  if (o.flip) { ctx.translate(x + spr.w * k, y); ctx.scale(-1, 1); ctx.drawImage(img, 0, 0, spr.w * k, spr.h * k); }
+  else ctx.drawImage(img, x, y, spr.w * k, spr.h * k);
+  ctx.restore();
+}
+const HERO_ROWS = [
+  '.....cccc.....','....cccccc....','...ccCCCCcc...','...cCbbbbCc...','...cCbkbkCc...','...cCbbbbCc.w.',
+  '....cCBBCc..s.','...aacccccc.s.','..cccaaccccss.','..cCccccccbbs.','..cCcccccC.aa.','..cCccccCC.a..',
+  '...CccccC.....','...Cccccc.....','...cc..cc.....','...CC..CC.....','..dd....dd....'];
+const BLADE = ['#8a8f9c', '#8cf05a', '#7ab8ff', '#ffd24a'];
+const heroSprites = BLADE.map(col => sprite(HERO_ROWS, { s: col }));
+const bigHero = BLADE.map(col => sprite(HERO_ROWS, { s: col }, 2));
+const hugeHero = sprite(HERO_ROWS, { s: BLADE[0] }, 4);
+const ROWS = {
+  thrall: [
+    '......fff...','.....ffffF..','.....fgfgF..','...ccffffF..','..cccccFF.ss','.cccccccf..s','.cCccccffffs',
+    '.cCCcccC...a','.cCCccCC...a','..CCccC.....','..ff.ff.....','..F...F.....','.FF...FF....'],
+  gnawer: [
+    '..r.......r...','...r.pppp.r...','....pppppp....','..pprppprpp...','.pppppppppppp.','.pkbkbkbkpppPP',
+    '..pbpbpbppPPP.','..p.pPPPp..p..','.p..p...p...p.','p...p...p....p'],
+  hound: [
+    '..bb....................','.bbbb...................','bbrbbb..................','bbbbbbbb.......b........',
+    'b.b.bbbBb..b.b.bb.......','.....bbBbbbbbbbbbbb.....','.b.b.bBBBBBBBBBBbbb.....','.bbbbb.bBbBbBbBbb.bb....',
+    '......bbbBbBbBbbb..bb...','......bb.......bb...b...','.....bb.......bb........','.....b........b.b.......',
+    '....bb.......bb.bb......'],
+  wight: [
+    '.........cccc.........','........cccccc........','.......cCCCCCCc.......','.......cCgCCgCc.......',
+    '.......cCCCCCCc.......','........CCbbCC........','......cccccccccc......','.....cccccccccccc.....',
+    '....cc.cccCccc.cc.....','...cc..cccCccc..cc....','..cc...cccCccc...cc...','..ff...cccCccc...ff...',
+    '..ff...cccCccc...ff...','.f.f..ccccCcccc..f.f..','f..f..ccccCcccc..f..f.','......ccccCcccc.......',
+    '.....cccccCccccc......','.....cccccCccccc......','....ccccccCcccccc.....','....cc.ccCcc.cccc.....',
+    '....c..cc.cc..c.c.....','...c...c...c..........'],
+  spitter: [
+    '.........p....p...........','.......p.pp..pp.p.........','.......ppGGGGGGpp.........','.....ggGGGggggGGGgg.......',
+    '...ggGGggggggggggGGgg.....','..gaagggggggggggggggGg....','..gakggggggggGGgggggGGg...','.kkkkkkgggggGppGggggggGg..',
+    '.kbkbkkggggggGGgggGGgggG..','.kkkkkkggggggggggGppGggG..','..bkbkgggGgggggggGGgggGG..','...gggGGGGGgggggggggGGG...',
+    '..GGGGG..GGGGGGGGGGGGG....','.GG.GG.....GG.GG...GG.GG..'],
+  knight: [
+    '..................ssss......','.........r.......ssssss.....','........rrr.....sssssss.....','.......ssssss...ssssAss.....',
+    '......sSSSSSSs...ssaA.......','......sSrSSrSs.....aA.......','......sSSSSSSs.....aA.......','.....ssssssssss....aA.......',
+    '..sssSSSSSSSSsss...aA.......','.ssssSsssssssSsss..aA.......','.sSS.sSsRRsSs.SSssbaA.......','.sS..sSSRRSSs..SSbbaA.......',
+    '.bb..sssRRsss......aA.......','.....RRRRRRRR......aA.......','.....sSSR.sSSs.....aA.......','.....sSS...sSS.....aA.......',
+    '.....SSS...SSS.....a........','....SSSS...SSSS.............'],
+  lord: [
+    '..........a...a...a...............','..........aa.aaa.aa...............','..........aaaaaaaaa.......bbb.....',
+    '..........PPbbbbbPP......bbbbb....','.........PPbbbbbbbPP.....bgbgb....','.........PPbggbggbPP.....bbbbb....',
+    '.........PPbbbkbbbPP......bkb.....','......pppPPPbkbkbPPPppp....a......','....pppppppPbbbbbPppppppp..a......',
+    '...ppPPpppppaaaaapppppPPpp.a......','..ppPPPpppppPPaPPpppppPPPppa......','..pPP.PppppPPPaPPPppppP.PbbA......',
+    '..pP..PpppPPPaaaPPPpppP..bbA......','..bb..PppPPPPPaPPPPPppP....a......','.b.b..ppPPPPPPaPPPPPPpp....a......',
+    '......ppPPPPPPaPPPPPPpp....a......','.....pppPPPPPPaPPPPPPppp...a......','.....ppPPPPPPPaPPPPPPPpp...a......',
+    '....pppPPPPPPPaPPPPPPPppp..a......','....ppPPPPPPPPaPPPPPPPPpp..a......','...pppPPPPPPPPaPPPPPPPPppp.a......',
+    '...pp.pPP.PPPPPPPP.PPp.pp..a......','...p..pp...pPPPp...pp...p..a......'],
+};
+const SPR = {}, BIG = {};
+for (const k in ROWS) { SPR[k] = sprite(ROWS[k]); BIG[k] = sprite(ROWS[k], {}, 2); }
+const ICON = {
+  coin: sprite(['.aaa.','abbba','abaAa','abaAa','aaAAa','.AAA.']),
+  iron: sprite(['..sss..','.swsSs.','sssSSSs','SSSSSSS']),
+  ember: sprite(['..r..','..ar.','.aar.','raaar','rawar','.rrr.']),
+  rot: sprite(['.p.p.p.','ppgpgpp','.pgggp.','..pgp..','...G...','.GGGG..']),
+};
+
+// ---- Input -----------------------------------------------------------------------------
+const down = new Set(), hit = new Set();
+const clicks = [];
+const pressed = code => hit.has(code);
+addEventListener('keydown', e => {
+  startAudio();
+  if (!e.repeat) { down.add(e.code); hit.add(e.code); }
+  if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
+});
+addEventListener('keyup', e => down.delete(e.code));
+canvas.addEventListener('pointerdown', e => {
+  startAudio(); e.preventDefault();
+  const r = canvas.getBoundingClientRect();
+  clicks.push({ x: (e.clientX - r.left) * W / r.width, y: (e.clientY - r.top) * H / r.height });
+});
+addEventListener('blur', () => down.clear());
+
+// ---- Audio ------------------------------------------------------------------------------
+let audio = null, muted = false;
+function startAudio() {
+  if (!audio) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!window.GAME_AUDIO && !AC) return;
+    const ac = window.GAME_AUDIO || new AC();
+    const out = ac.createGain(); out.gain.value = muted ? 0 : tune.volume;
+    out.connect(ac.destination); audio = { ac, out };
+  }
+  if (audio.ac.state === 'suspended') audio.ac.resume();
+}
+function setMuted(m) { muted = m; if (audio) audio.out.gain.value = m ? 0 : tune.volume; }
+addEventListener('tune', () => setMuted(muted));
+function tone(freq, dur, type = 'square', vol = 0.15, when = 0, slide = 0) {
+  if (!audio || muted) return;
+  const t = audio.ac.currentTime + when, o = audio.ac.createOscillator(), g = audio.ac.createGain();
+  o.type = type; o.frequency.setValueAtTime(freq, t);
+  if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, freq + slide), t + dur);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  o.connect(g).connect(audio.out); o.start(t); o.stop(t + dur);
+}
+const lastSfx = {};
+function sfx(name) {
+  const gap = { soft: 0.18, hit: 0.06 }[name] || 0.03;
+  const now = audio ? audio.ac.currentTime : 0;
+  if (lastSfx[name] != null && now - lastSfx[name] < gap) return;
+  lastSfx[name] = now;
+  const S = {
+    sow: () => tone(150, 0.1, 'triangle', 0.25, 0, -60),
+    reap: () => { tone(520, 0.07, 'square', 0.1); tone(780, 0.1, 'square', 0.1, 0.05); },
+    soft: () => tone(440, 0.05, 'triangle', 0.05),
+    bloom: () => [520, 660, 990].forEach((f, i) => tone(f, 0.2, 'sine', 0.2, i * 0.07)),
+    buy: () => { tone(220, 0.05, 'square', 0.15); tone(440, 0.1, 'square', 0.12, 0.05); },
+    chime: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.25, 'triangle', 0.2, i * 0.08)),
+    no: () => tone(110, 0.12, 'square', 0.1),
+    hit: () => tone(190, 0.06, 'sawtooth', 0.09, 0, -110),
+    hurt: () => tone(100, 0.12, 'square', 0.12, 0, -50),
+    loot: () => { tone(880, 0.08, 'square', 0.08); tone(1175, 0.1, 'square', 0.08, 0.06); },
+    rare: () => [880, 1108, 1318, 1760].forEach((f, i) => tone(f, 0.3, 'sine', 0.18, i * 0.09)),
+    warn: () => { tone(330, 0.14, 'sawtooth', 0.14); tone(247, 0.2, 'sawtooth', 0.14, 0.15); },
+    forge: () => { tone(900, 0.2, 'triangle', 0.25, 0, -300); tone(1320, 0.25, 'square', 0.07, 0.1); },
+    death: () => [220, 175, 130, 98].forEach((f, i) => tone(f, 0.25, 'sawtooth', 0.12, i * 0.15)),
+    dial: () => tone(120 + (state ? state.corr : 0) * 45, 0.18, 'sawtooth', 0.12, 0, 40),
+    win: () => [392, 523, 659, 784, 659, 784, 1047].forEach((f, i) => tone(f, 0.35, 'triangle', 0.22, i * 0.14)),
+  };
+  S[name]();
+}
+
+// ---- Rules ------------------------------------------------------------------------------
+const ORDER = [5, 6, 9, 10, 1, 2, 4, 7, 8, 11, 0, 3]; // the order plots open in
+const plotRect = i => ({ x: 46 + (i % 4) * 45, y: 96 + Math.floor(i / 4) * 30, w: 42, h: 27 });
+const HELPERS = {
+  thrall: { name: 'THRALL', note: 'SOWS AND REAPS' },
+  mill: { name: 'BONE MILL', note: 'GRINDS COIN' },
+  well: { name: 'SOUL WELL', note: 'FEEDS ON ROT' },
+};
+const GEAR = {
+  blade: { label: 'BLADE', names: ['GRAVE-IRON BLADE', 'ROTFANG', 'LORDSBANE'] },
+  mail: { label: 'MAIL', names: ['BONE MAIL', 'THORN MAIL', 'TOMB PLATE'] },
+  charm: { label: 'CHARM', names: ['ROT CHARM', 'EMBER CHARM', 'BLACK HEART'] },
+};
+const TIER_COL = [C.dim, C.green, '#7ab8ff', '#ffd24a'];
+const FLOORS = 8;
+const KIND_NAME = { hound: 'BONE HOUND', wight: 'GRAVE WIGHT', spitter: 'ROT SPITTER', knight: 'GALLOWS KNIGHT', lord: 'GRAVE LORD' };
+const kindOf = f => ['hound', 'wight', 'spitter', 'knight', 'hound', 'wight', 'spitter', 'lord'][f - 1];
+
+const soulMult = () => 1 + state.souls * tune.soul_bonus;
+const speedMult = () => 1 + state.corr * tune.corr_speed;
+const yieldMult = () => 1 + state.corr * tune.corr_yield;
+const rotChance = () => state.corr * tune.corr_rot_chance;
+const milestone = h => Math.pow(tune.milestone_mult, Math.floor(state.owned[h] / tune.milestone_every));
+const price = h => Math.floor(tune[h + '_cost'] * Math.pow(tune[h + '_growth'], state.owned[h]));
+const openPlots = () => state.plots.filter(p => p.open).length;
+const plotPrice = () => Math.floor(tune.plot_cost * Math.pow(tune.plot_cost_growth, openPlots() - 1));
+function helperEach(h) {
+  const base = tune[h + '_rate'] * milestone(h) * soulMult();
+  return h === 'well' ? base * (1 + state.corr * tune.corr_well) : base;
+}
+const passiveRate = () => ['thrall', 'mill', 'well'].reduce((a, h) => a + state.owned[h] * helperEach(h), 0);
+const cropWorth = () => tune.crop_value * yieldMult() * soulMult();
+function fieldRate() { // what the thralls can harvest each second
+  const n = state.owned.thrall;
+  if (!n) return 0;
+  const hands = n * milestone('thrall') / (2 * tune.thrall_work + 1);
+  const usable = state.plots.filter(p => p.open && p.st !== 'blight').length;
+  const field = usable / (tune.grow_time / speedMult() + 2 * tune.thrall_work);
+  return Math.min(hands, field) * cropWorth() * (1 + (tune.bloom_mult - 1) * rotChance());
+}
+const liveRate = () => passiveRate() + fieldRate();
+const soulsOffered = () => Math.floor(Math.sqrt(state.runEarned / tune.soul_divisor));
+
+function gearStats(gear) {
+  const b = gear.blade, m = gear.mail, ch = gear.charm;
+  return {
+    atk: tune.hero_atk + (b ? tune['blade' + b + '_atk'] : 0),
+    hp: tune.hero_hp + (m ? tune['mail' + m + '_hp'] : 0),
+    arm: m ? tune['mail' + m + '_arm'] : 0,
+    heal: ch ? tune['charm' + ch + '_heal'] : tune.hero_kill_heal,
+    interval: tune.hero_interval * (1 - (ch ? tune['charm' + ch + '_haste'] : 0)),
+  };
+}
+const stats = () => gearStats(state.gear);
+const cost = (slot, tier) => ({ iron: tune[slot + tier + '_iron'], ember: tune[slot + tier + '_ember'], rot: tune[slot + tier + '_rot'], coin: tune[slot + tier + '_coin'] });
+function canForge(slot) {
+  const t = state.gear[slot] + 1;
+  if (t > 3) return false;
+  const c = cost(slot, t);
+  return state.iron >= c.iron && state.ember >= c.ember && state.rot >= c.rot && state.coins >= c.coin;
+}
+function makeFoe(floor) {
+  const kind = kindOf(floor), deep = floor >= 5 && floor <= 7;
+  const hm = deep ? tune['deep_hp_' + floor] : 1, dm = deep ? tune['deep_dmg_' + floor] : 1;
+  const hp = Math.round(tune[kind + '_hp'] * hm);
+  return { kind, deep, hp, max: hp, dm, cd: tune.foe_first_attack, n: 0, second: 0, hits: 0 };
+}
+const nextIsHeavy = f => (f.kind === 'wight') || (f.kind === 'knight' && (f.n + 1) % tune.knight_every === 0) || (f.kind === 'lord' && (f.n + 1) % tune.lord_every === 0);
+
+// One combat step, shared by the live fight and the forecast. d holds hp, heroCd, poison, foe.
+function combatStep(d, s, dt, fighting, emit) {
+  const f = d.foe;
+  if (fighting) {
+    d.heroCd -= dt;
+    if (d.heroCd <= 0) {
+      d.heroCd += s.interval; f.hp -= s.atk; f.hits++; emit('swing', s.atk);
+      if (f.hp <= 0) { f.hp = 0; return 'kill'; }
+    }
+  }
+  const hurt = raw => { const real = Math.max(1, raw - s.arm); d.hp -= real; emit('hurt', real); return real; };
+  if (f.second > 0) { f.second -= dt; if (f.second <= 0) hurt(tune.hound_dmg * f.dm); }
+  f.cd -= dt;
+  if (f.cd <= 0) {
+    f.cd += tune[f.kind + '_interval']; f.n++;
+    emit('attack', 0);
+    if (f.kind === 'hound') { hurt(tune.hound_dmg * f.dm); f.second = tune.hound_bite_gap; }
+    else if (f.kind === 'wight') hurt(tune.wight_dmg * f.dm);
+    else if (f.kind === 'spitter') { hurt(tune.spitter_dmg * f.dm); d.poison = tune.spitter_poison_time; emit('spit', 0); }
+    else if (f.kind === 'knight') hurt(tune.knight_dmg * (f.n % tune.knight_every === 0 ? tune.knight_cleave : 1));
+    else {
+      const burstNow = f.n % tune.lord_every === 0;
+      const real = hurt(burstNow ? tune.lord_burst : tune.lord_dmg);
+      if (burstNow) emit('burst', 0);
+      f.hp = Math.min(f.max, f.hp + real * tune.lord_drain);
+    }
+  }
+  if (d.poison > 0) { d.poison -= dt; d.hp -= tune.spitter_poison * f.dm * dt; }
+  if (d.hp <= 0) { d.hp = 0; return 'dead'; }
+  return null;
+}
+const quiet = () => {};
+let cast = { key: '', word: '' };
+function forecast(floor, hp) {
+  const s = stats();
+  const key = [floor, Math.round(hp), s.atk, s.hp, s.arm, s.interval].join();
+  if (cast.key === key) return cast.word;
+  const d = { hp, heroCd: tune.hero_first_swing, poison: 0, foe: makeFoe(floor) };
+  let r = null;
+  for (let i = 0; i < 4000 && !r; i++) r = combatStep(d, s, 0.05, true, quiet);
+  const word = r !== 'kill' ? 'DEADLY' : d.hp < s.hp * tune.risky_hp ? 'RISKY' : 'SAFE';
+  cast = { key, word };
+  return word;
+}
+
+// ---- State ------------------------------------------------------------------------------
+let scene, state, fx, anim, workers, raiders;
+function reset() {
+  const seed = Number(params.get('seed')) || CONFIG.seed;
+  rng = mulberry(seed); vr = mulberry(seed + 99);
+  state = {
+    t: 0, score: 0, gained: '',
+    coins: 0, runEarned: 0, shown: 0, iron: 0, ember: 0, rot: 0,
+    plots: Array.from({ length: 12 }, (_, i) => ({ open: i === ORDER[0], st: 'empty', g: 0, bloom: false, warn: 0, taps: 0, shake: 0 })),
+    owned: { thrall: 0, mill: 0, well: 0 },
+    corr: 0, veins: 0, blightT: tune.first_blight, raidT: tune.first_raid,
+    gear: { blade: 0, mail: 0, charm: 0 },
+    souls: 0, tab: 'empire',
+    dg: { phase: 'idle', floor: 0, hp: tune.hero_hp, heroCd: 0, poison: 0, foe: null, bag: { coin: 0, iron: 0, ember: 0 }, timer: 0, deepest: 0, waystone: false, note: '' },
+    flags: { sowed: false, reaped: false, descended: false, banked: false, raised: false, gotRot: false, rotOwed: false, bladeKill: false, firstIron: false, elite: false, won: false },
+    away: null, confirm: null, banner: null,
+  };
+  fx = { pops: [], parts: [], beams: [], flash: 0, flashCol: C.green };
+  anim = { hero: 0, foe: 0, heroHurt: 0, foeHurt: 0, spit: 0, corpse: null, shake: 0 };
+  workers = []; raiders = [];
+}
+
+// ---- Save -------------------------------------------------------------------------------
+const SAVE_KEY = 'gravesoil.save.v1';
+const canSave = params.get('manual') !== '1' && !params.get('scene');
+function readSave() {
+  if (!canSave) return null;
+  try { const s = JSON.parse(localStorage.getItem(SAVE_KEY)); return s && s.v === 1 ? s : null; } catch (e) { return null; }
+}
+let started = false;
+function save() {
+  if (!canSave || !started) return;
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify({ v: 1, at: Date.now(), state })); } catch (e) { /* storage off: play goes on */ }
+}
+function wipe() { try { localStorage.removeItem(SAVE_KEY); } catch (e) { /* nothing to wipe */ } }
+function startGame(fromSave) {
+  reset();
+  const s = fromSave ? readSave() : null;
+  if (s) {
+    Object.assign(state, s.state); state.confirm = null; state.banner = null; state.away = null; state.shown = state.coins;
+  } else wipe();
+  started = true; scene = 'play';
+  if (s) applyAway((Date.now() - s.at) / 1000);
+}
+function applyAway(seconds) {
+  if (!(seconds >= tune.away_min)) return;
+  const secs = Math.min(seconds, tune.away_cap_hours * 3600);
+  const penalty = Math.max(0, 1 - tune.away_rot * Math.max(0, state.corr - 2));
+  const earned = liveRate() * secs * tune.away_rate * penalty;
+  earn(earned);
+  let lost = 0;
+  for (const p of state.plots) { p.warn = 0; if (p.open && p.st === 'grow') { p.st = 'ripe'; p.g = 1; } }
+  if (state.corr > 2) {
+    for (const i of [...ORDER].reverse()) {
+      const p = state.plots[i];
+      if (lost < state.corr - 2 && p.open && p.st !== 'blight') { p.st = 'blight'; p.taps = tune.blight_taps; lost++; }
+    }
+  }
+  raiders = [];
+  state.away = { secs: seconds, earned, lost };
+}
+let hiddenAt = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); save(); }
+  else if (hiddenAt && started && scene !== 'title') { applyAway((Date.now() - hiddenAt) / 1000); hiddenAt = 0; }
+});
+addEventListener('pagehide', save);
+
+// ---- Effects ----------------------------------------------------------------------------
+function pop(x, y, s, c = C.bone, k = 1, life = 1) {
+  if (fx.pops.length > 60) fx.pops.shift();
+  fx.pops.push({ x: Math.max(textW(s, k) / 2 + 2, Math.min(W - textW(s, k) / 2 - 2, x)), y, s, c, k, life, max: life });
+}
+function burst(x, y, c, n = 10, speed = 50, grav = 90) {
+  for (let i = 0; i < n && fx.parts.length < 300; i++) {
+    const a = vr() * Math.PI * 2, v = speed * (0.3 + vr() * 0.7);
+    fx.parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - speed * 0.4, c, g: grav, life: 0.4 + vr() * 0.5, s: vr() < 0.3 ? 2 : 1 });
+  }
+}
+function banner(s, c = C.amber, t = 2.6) { state.banner = { s, c, t }; }
+function earn(v) { state.coins += v; state.runEarned += v; state.score += v; }
+
+// ---- Farm actions ------------------------------------------------------------------------
+function sow(i, hand) {
+  const p = state.plots[i];
+  p.st = 'grow'; p.g = 0; p.bloom = rng() < rotChance();
+  state.flags.sowed = true;
+  const r = plotRect(i);
+  burst(r.x + 21, r.y + 18, '#6a4a50', hand ? 8 : 3, 30);
+  sfx(hand ? 'sow' : 'soft');
+}
+function reap(i, hand) {
+  const p = state.plots[i], r = plotRect(i);
+  const v = cropWorth() * (p.bloom ? tune.bloom_mult : 1);
+  earn(v); state.flags.reaped = true;
+  pop(r.x + 21, r.y + 6, '+' + fmt(v, true), C.amber, hand ? 2 : 1, hand ? 1 : 0.7);
+  burst(r.x + 21, r.y + 14, p.bloom ? C.purple : C.bone, hand ? 14 : 5, hand ? 60 : 35);
+  if (p.bloom) {
+    state.rot++; state.flags.gotRot = true;
+    pop(r.x + 21, r.y - 8, '+1 ROTBLOOM', C.purple, 1, 1.4);
+    fx.beams.push({ x: r.x + 21, y: r.y + 20, c: C.purple, life: 1.2, h: 60 });
+    sfx('bloom');
+  } else sfx(hand ? 'reap' : 'soft');
+  p.st = 'empty'; p.bloom = false; p.g = 0;
+}
+function tapPlot(i) {
+  const p = state.plots[i], r = plotRect(i);
+  if (!p.open) { if (i === ORDER[openPlots()]) buyPlot(); return; }
+  if (p.warn > 0) {
+    p.warn = 0; earn(cropWorth() * tune.purge_reward); pop(r.x + 21, r.y + 4, 'PURGED', C.green); burst(r.x + 21, r.y + 14, C.green, 16, 60); sfx('reap');
+  } else if (p.st === 'blight') {
+    p.taps--; p.shake = 0.2; burst(r.x + 21, r.y + 14, C.greenD, 8, 45); sfx('hit');
+    if (p.taps <= 0) { p.st = 'empty'; pop(r.x + 21, r.y + 4, 'CLEANSED', C.amber); sfx('reap'); }
+  } else if (p.st === 'empty') sow(i, true);
+  else if (p.st === 'ripe') reap(i, true);
+  else { p.shake = 0.15; pop(r.x + 21, r.y + 4, 'GROWING', C.dim, 1, 0.5); }
+}
+function buyPlot() {
+  if (openPlots() >= 12) return;
+  const c = plotPrice();
+  if (state.coins < c) { sfx('no'); pop(135, 180, 'NEED ' + fmt(c) + ' COIN', C.red); return; }
+  state.coins -= c;
+  const i = ORDER[openPlots()]; state.plots[i].open = true;
+  const r = plotRect(i); burst(r.x + 21, r.y + 14, C.amber, 18, 60); sfx('buy');
+}
+function buy(h) {
+  const c = price(h);
+  if (state.coins < c) { sfx('no'); return; }
+  state.coins -= c; state.owned[h]++; sfx('buy');
+  const spot = h === 'thrall' ? { x: 135, y: 150 } : h === 'mill' ? { x: 30, y: 70 } : { x: 238, y: 76 };
+  burst(spot.x, spot.y, h === 'well' ? C.green : C.amber, 18, 60);
+  pop(spot.x, spot.y - 14, '+' + fmt(helperEach(h), true) + '/S', C.green, 1, 1.2);
+  if (state.owned[h] % tune.milestone_every === 0) {
+    banner(HELPERS[h].name + ' MILESTONE: OUTPUT X' + tune.milestone_mult, C.amber);
+    burst(spot.x, spot.y, C.bone, 50, 110, 40); fx.flash = 0.4; fx.flashCol = C.amber; sfx('chime');
+  }
+}
+function setCorr(n) {
+  n = Math.max(0, Math.min(5, n));
+  if (n === state.corr) { sfx('no'); return; }
+  const up = n > state.corr; state.corr = n;
+  if (up) {
+    if (!state.flags.raised) { state.flags.raised = true; state.flags.rotOwed = true; }
+    if (n >= 2) {
+      const grace = n >= 3 ? tune.grace_hungry : tune.grace_stirring;
+      state.blightT = Math.max(grace, Math.min(state.blightT, tune['blight_int_' + n]));
+      state.raidT = Math.max(grace + tune.grace_raid_extra, Math.min(state.raidT, tune['raid_int_' + n]));
+    }
+    if (n === 2) banner('THE SOIL STIRS: BLIGHT AND RAIDS BEGIN', C.red, 3);
+    if (n === 5) banner('THE ROT IS FERAL', C.red, 3);
+    fx.flash = 0.35; fx.flashCol = C.green;
+  }
+  sfx('dial');
+}
+function hitRaider(r) {
+  r.hp--; r.flash = 0.12; r.x -= r.dx * 6; burst(r.x, r.y - 6, C.purple, 8, 45); sfx('hit');
+  if (r.hp <= 0) {
+    raiders.splice(raiders.indexOf(r), 1);
+    const v = cropWorth() * tune.raid_bounty; earn(v); pop(r.x, r.y - 12, '+' + fmt(v), C.amber);
+    if (rng() < tune.raid_rot_chance) { state.rot++; pop(r.x, r.y - 22, '+1 ROTBLOOM', C.purple); }
+    burst(r.x, r.y - 6, C.red, 20, 70); sfx('loot');
+  }
+}
+function sacrifice() {
+  const gain = soulsOffered();
+  if (gain < 1) { sfx('no'); return; }
+  if (!state.confirm || state.confirm.what !== 'sacrifice') { state.confirm = { what: 'sacrifice', t: 3 }; sfx('warn'); return; }
+  state.confirm = null; state.souls += gain;
+  state.coins = 0; state.shown = 0; state.runEarned = 0; state.corr = 0;
+  state.owned = { thrall: 0, mill: 0, well: 0 };
+  state.plots.forEach((p, i) => Object.assign(p, { open: i === ORDER[0], st: 'empty', g: 0, bloom: false, warn: 0, taps: 0 }));
+  workers = []; raiders = [];
+  fx.flash = 0.9; fx.flashCol = C.purple; burst(135, 120, C.purple, 80, 140, 20);
+  banner('THE FARM BURNS: ALL COIN X' + soulMult().toFixed(2), C.purple, 4); sfx('rare');
+}
+
+// ---- Dungeon actions ---------------------------------------------------------------------
+function descend(floor) {
+  const d = state.dg;
+  if (d.phase !== 'idle') return;
+  d.floor = floor; d.hp = stats().hp; d.poison = 0; d.heroCd = tune.hero_first_swing;
+  d.bag = { coin: 0, iron: 0, ember: 0 }; d.foe = makeFoe(floor); d.phase = 'enter'; d.timer = tune.enter_time; d.note = '';
+  anim.corpse = null; state.flags.descended = true; sfx('sow');
+}
+function pushDeeper() {
+  const d = state.dg;
+  if (d.phase !== 'choice' || d.floor >= FLOORS) return;
+  d.floor++; d.foe = makeFoe(d.floor); d.phase = 'enter'; d.timer = tune.enter_time; d.heroCd = tune.hero_first_swing; d.poison = 0; anim.corpse = null; sfx('sow');
+}
+function bank() {
+  const d = state.dg, b = d.bag;
+  earn(b.coin); state.iron += b.iron; state.ember += b.ember;
+  if (b.iron > 0) state.flags.banked = true;
+  const parts = [];
+  if (b.iron) parts.push(b.iron + ' IRON'); if (b.ember) parts.push(b.ember + ' EMBER'); if (b.coin) parts.push(fmt(b.coin) + ' COIN');
+  d.note = parts.length ? 'KEPT ' + parts.join(', ') : 'CAME BACK EMPTY';
+  if (parts.length) { sfx('loot'); burst(170, 22, C.iron, 14, 40); }
+  d.bag = { coin: 0, iron: 0, ember: 0 };
+}
+function toRest(t) { const d = state.dg; d.phase = 'rest'; d.timer = Math.max(0.5, t); d.rest = d.timer; d.foe = null; d.poison = 0; }
+function retreat() {
+  const d = state.dg;
+  if (d.phase === 'choice' || d.phase === 'enter') { bank(); toRest(tune.rest_time * tune.retreat_rest * (1 - d.hp / stats().hp)); }
+  else if (d.phase === 'fight') { d.phase = 'flee'; d.timer = tune.flee_time; sfx('sow'); }
+}
+function onKill() {
+  const d = state.dg, f = d.foe, floor = d.floor, s = stats();
+  d.hp = Math.min(s.hp, d.hp + s.heal); d.poison = 0;
+  const m = 1 + state.corr * tune.corr_loot;
+  const coin = Math.round(tune.loot_coin * floor * m * soulMult() * (floor === FLOORS ? tune.lord_loot : 1));
+  let iron = Math.round((tune.loot_iron + Math.floor(floor / 2)) * m);
+  if (floor === 1 && !state.flags.firstIron) { iron = Math.max(iron, tune.blade1_iron); state.flags.firstIron = true; }
+  let ember = floor >= 4 ? 1 + (rng() < state.corr * tune.ember_bonus ? 1 : 0) : 0;
+  if (floor === 4 && !state.flags.elite) ember += tune.elite_ember;
+  d.bag.coin += coin; d.bag.iron += iron; d.bag.ember += ember;
+  anim.corpse = { kind: f.kind, t: 0.7 };
+  if (floor === 1 && state.gear.blade > 0) state.flags.bladeKill = true;
+  if (state.tab === 'depths') {
+    burst(196, 340, C.bone, 30, 80); burst(196, 340, C.amber, 16, 100, 160);
+    fx.beams.push({ x: 184, y: 358, c: C.iron, life: 1.5, h: 50 });
+    pop(184, 318, '+' + iron + ' IRON', C.iron, 1, 1.6);
+    pop(196, 306, '+' + fmt(coin) + ' COIN', C.amber, 1, 1.4);
+    if (ember) { fx.beams.push({ x: 214, y: 358, c: C.ember, life: 2.4, h: 84 }); pop(208, 294, '+' + ember + ' EMBER!', C.ember, 1, 2); sfx('rare'); }
+    else sfx('loot');
+    const quick = floor === 1 && state.gear.blade > 0;
+    pop(135, 300, 'FELLED IN ' + f.hits + ' HITS' + (quick ? '!' : ''), quick ? C.green : C.bone, 1, quick ? 2.4 : 1.4);
+  } else sfx(ember ? 'rare' : 'soft');
+  d.deepest = Math.max(d.deepest, floor);
+  if (floor === 4) {
+    if (!state.flags.elite) { state.flags.elite = true; banner('WAYSTONE LIT: YOU CAN START AT DEPTH 5', C.amber, 4); }
+    d.waystone = true;
+  }
+  if (floor === FLOORS) {
+    bank(); state.flags.won = true; state.gained = 'THE GRAVE LORD IS SLAIN';
+    d.phase = 'won'; d.timer = 1.8; fx.flash = 1; fx.flashCol = C.amber; sfx('win'); events.push({ type: 'win', t: state.t });
+  } else d.phase = 'choice';
+}
+function updateDungeon(dt) {
+  const d = state.dg, s = stats();
+  if (d.phase === 'idle') { d.hp = s.hp; return; }
+  if (d.phase === 'enter') { d.timer -= dt; if (d.timer <= 0) d.phase = 'fight'; return; }
+  if (d.phase === 'rest') { d.timer -= dt; d.hp += (s.hp - d.hp) * Math.min(1, dt / Math.max(0.1, d.timer + dt)); if (d.timer <= 0) { d.phase = 'idle'; d.hp = s.hp; } return; }
+  if (d.phase === 'won') { d.timer -= dt; if (d.timer <= 0) { toRest(1); scene = 'results'; save(); } return; }
+  if (d.phase !== 'fight' && d.phase !== 'flee') return;
+  const seen = state.tab === 'depths';
+  const r = combatStep(d, s, dt, d.phase === 'fight', (what, n) => {
+    if (what === 'swing') { anim.hero = 0.18; anim.foeHurt = 0.1; if (seen) { pop(200 + (vr() - 0.5) * 20, 320, String(n), C.bone, 2, 0.6); burst(180, 336, C.bone, 5, 45); sfx('hit'); } }
+    if (what === 'attack') anim.foe = 0.22;
+    if (what === 'hurt') { anim.heroHurt = 0.1; if (seen) { pop(72 + (vr() - 0.5) * 14, 316, '-' + Math.round(n), C.red, n >= 9 ? 2 : 1, 0.7); sfx('hurt'); if (n >= 9) anim.shake = 0.25; } }
+    if (what === 'spit') anim.spit = 0.35;
+    if (what === 'burst' && seen) { burst(80, 340, C.purple, 30, 90); fx.beams.push({ x: 74, y: 358, c: C.purple, life: 0.6, h: 70 }); }
+  });
+  if (r === 'kill') { onKill(); return; }
+  if (r === 'dead') {
+    const b = d.bag;
+    d.note = 'DEFEATED. LOST ' + b.iron + ' IRON, ' + b.ember + ' EMBER, ' + fmt(b.coin) + ' COIN';
+    d.bag = { coin: 0, iron: 0, ember: 0 }; toRest(tune.rest_time);
+    banner('YOUR HERO FELL: THE LOOT IS LOST', C.red, 3); sfx('death'); return;
+  }
+  if (d.phase === 'flee') { d.timer -= dt; if (d.timer <= 0) { bank(); toRest(tune.rest_time * tune.retreat_rest * (1 - d.hp / s.hp)); } }
+}
+
+// ---- Gear --------------------------------------------------------------------------------
+function forge(slot) {
+  if (!canForge(slot)) { sfx('no'); return; }
+  const t = state.gear[slot] + 1, c = cost(slot, t), before = stats().hp;
+  state.iron -= c.iron; state.ember -= c.ember; state.rot -= c.rot; state.coins -= c.coin;
+  state.gear[slot] = t;
+  if (state.dg.phase !== 'idle') state.dg.hp += stats().hp - before;
+  const y = 300 + ['blade', 'mail', 'charm'].indexOf(slot) * 70;
+  burst(24, y, C.amber, 30, 90, 140); fx.flash = 0.3; fx.flashCol = C.amber;
+  banner('FORGED ' + GEAR[slot].names[t - 1], TIER_COL[t], 3); sfx('forge');
+}
+
+// ---- Update ------------------------------------------------------------------------------
+function updateFarm(dt) {
+  const sp = speedMult();
+  state.plots.forEach((p, i) => {
+    p.shake = Math.max(0, p.shake - dt);
+    if (!p.open) return;
+    if (p.st === 'grow') { p.g += dt * sp / tune.grow_time; if (p.g >= 1) { p.g = 1; p.st = 'ripe'; } }
+    if (p.warn > 0) {
+      p.warn -= dt;
+      if (p.warn <= 0) {
+        p.warn = 0; p.st = 'blight'; p.taps = tune.blight_taps; p.bloom = false;
+        const r = plotRect(i); burst(r.x + 21, r.y + 14, C.greenD, 20, 55); pop(r.x + 21, r.y, 'BLIGHTED', C.red); sfx('hurt');
+      }
+    }
+  });
+  // The first raise of the dial always shows a rotbloom.
+  if (state.flags.rotOwed) {
+    const p = state.plots.find(p => p.open && (p.st === 'grow' || p.st === 'ripe'));
+    if (p) { p.bloom = true; state.flags.rotOwed = false; const r = plotRect(state.plots.indexOf(p)); fx.beams.push({ x: r.x + 21, y: r.y + 20, c: C.purple, life: 1.5, h: 60 }); pop(r.x + 21, r.y - 4, 'A ROTBLOOM!', C.purple, 1, 1.8); sfx('bloom'); }
+  }
+  if (state.corr >= 2) {
+    state.blightT -= dt;
+    if (state.blightT <= 0) {
+      state.blightT = tune['blight_int_' + state.corr];
+      const c = state.plots.filter(p => p.open && p.st !== 'blight' && p.warn <= 0);
+      if (c.length) { c[Math.floor(rng() * c.length)].warn = tune.blight_warning; sfx('warn'); }
+    }
+    state.raidT -= dt;
+    if (state.raidT <= 0) {
+      state.raidT = tune['raid_int_' + state.corr];
+      const c = state.plots.map((p, i) => p.open && p.st !== 'blight' ? i : -1).filter(i => i >= 0);
+      if (c.length && raiders.length < tune.raid_max) {
+        const left = rng() < 0.5;
+        raiders.push({ x: left ? 8 : 262, y: 100 + rng() * 80, target: c[Math.floor(rng() * c.length)], hp: tune.raid_taps, dx: left ? 1 : -1, flash: 0, t: 0 });
+        banner('RAID! TAP THE GNAWER', C.red, 2); sfx('warn');
+      }
+    }
+  }
+  for (const r of [...raiders]) {
+    r.flash = Math.max(0, r.flash - dt); r.t += dt;
+    let p = state.plots[r.target];
+    if (!p.open || p.st === 'blight') {
+      const c = state.plots.findIndex(q => q.open && q.st !== 'blight');
+      if (c < 0) { raiders.splice(raiders.indexOf(r), 1); continue; }
+      r.target = c; p = state.plots[c];
+    }
+    const q = plotRect(r.target), tx = q.x + 21, ty = q.y + 22, dist = Math.hypot(tx - r.x, ty - r.y);
+    if (dist < 3) {
+      p.st = 'blight'; p.taps = tune.blight_taps; p.warn = 0; p.bloom = false;
+      const lost = Math.floor(state.coins * tune.raid_steal); state.coins -= lost;
+      pop(tx, ty - 20, lost ? '-' + fmt(lost) + ' COIN' : 'PLOT EATEN', C.red, 1, 1.4); burst(tx, ty - 8, C.red, 20, 60); sfx('death');
+      raiders.splice(raiders.indexOf(r), 1);
+    } else { r.dx = tx >= r.x ? 1 : -1; r.x += (tx - r.x) / dist * tune.raid_speed * dt; r.y += (ty - r.y) / dist * tune.raid_speed * dt; }
+  }
+}
+function updateWorkers(dt) {
+  const visible = Math.min(state.owned.thrall, 6);
+  while (workers.length < visible) workers.push({ x: 120 + workers.length * 7, y: 150, target: -1, work: 0, wait: 0, flip: false, t: workers.length });
+  workers.length = visible;
+  if (!visible) return;
+  const power = state.owned.thrall * milestone('thrall') / visible;
+  const speed = tune.thrall_speed * Math.min(2.5, Math.sqrt(power));
+  const wants = i => { const p = state.plots[i]; return p.open && p.warn <= 0 && (p.st === 'ripe' || p.st === 'empty'); };
+  for (const w of workers) {
+    w.t += dt;
+    if (w.target >= 0 && !wants(w.target)) w.target = -1;
+    if (w.target < 0) {
+      let best = -1, score = 1e9;
+      for (let i = 0; i < 12; i++) {
+        if (!wants(i) || workers.some(o => o !== w && o.target === i)) continue;
+        const r = plotRect(i), s = Math.hypot(r.x + 8 - w.x, r.y + 26 - w.y) - (state.plots[i].st === 'ripe' ? 100 : 0);
+        if (s < score) { score = s; best = i; }
+      }
+      if (best >= 0) { w.target = best; w.work = 0; }
+      else {
+        w.wait -= dt;
+        if (w.wait <= 0) { w.wait = 1.5 + rng() * 2; w.wx = 30 + rng() * 210; w.wy = 110 + rng() * 74; }
+        const dx = (w.wx ?? w.x) - w.x, dy = (w.wy ?? w.y) - w.y, L = Math.hypot(dx, dy);
+        if (L > 2) { w.x += dx / L * speed * 0.4 * dt; w.y += dy / L * speed * 0.4 * dt; w.flip = dx < 0; }
+        continue;
+      }
+    }
+    const r = plotRect(w.target), tx = r.x + 6, ty = r.y + 27, dx = tx - w.x, dy = ty - w.y, L = Math.hypot(dx, dy);
+    if (L > 2) { const m = Math.min(L, speed * dt); w.x += dx / L * m; w.y += dy / L * m; w.flip = dx < 0; w.work = 0; }
+    else {
+      w.flip = false; w.work += dt;
+      if (w.work >= Math.max(0.15, tune.thrall_work / power)) {
+        if (state.plots[w.target].st === 'ripe') reap(w.target, false); else sow(w.target, false);
+        w.target = -1; w.work = 0;
+      }
+    }
+  }
+}
+function updateFx(dt) {
+  for (const p of fx.pops) { p.life -= dt; p.y -= 14 * dt; }
+  for (const p of fx.parts) { p.life -= dt; p.vy += p.g * dt; p.x += p.vx * dt; p.y += p.vy * dt; }
+  for (const b of fx.beams) b.life -= dt;
+  fx.pops = fx.pops.filter(p => p.life > 0); fx.parts = fx.parts.filter(p => p.life > 0); fx.beams = fx.beams.filter(b => b.life > 0);
+  fx.flash = Math.max(0, fx.flash - dt * 1.6);
+  for (const k of ['hero', 'foe', 'heroHurt', 'foeHurt', 'spit', 'shake']) anim[k] = Math.max(0, anim[k] - dt);
+  if (anim.corpse) { anim.corpse.t -= dt; if (anim.corpse.t <= 0) anim.corpse = null; }
+  if (state.banner) { state.banner.t -= dt; if (state.banner.t <= 0) state.banner = null; }
+  if (state.confirm) { state.confirm.t -= dt; if (state.confirm.t <= 0) state.confirm = null; }
+  state.veins += (state.corr - state.veins) * Math.min(1, dt * 1.5);
+  state.shown += (state.coins - state.shown) * Math.min(1, dt * 12);
+  if (Math.abs(state.coins - state.shown) < 0.6) state.shown = state.coins;
+}
+let millT = 0, saveT = 0;
+function tend() { // the space bar: the most urgent thing in the field
+  if (raiders.length) return hitRaider(raiders[0]);
+  const open = ORDER.filter(i => state.plots[i].open);
+  const i = open.find(i => state.plots[i].warn > 0) ?? open.find(i => state.plots[i].st === 'blight')
+    ?? open.find(i => state.plots[i].st === 'ripe') ?? open.find(i => state.plots[i].st === 'empty') ?? open[0];
+  tapPlot(i);
+}
+
+// ---- Buttons: one list per scene, read by both input and drawing ---------------------------
+const B = (x, y, w, h, label, fn, o = {}) => ({ x, y, w, h, label, fn, on: true, ...o });
+const TABS = [['depths', 'DEPTHS'], ['empire', 'EMPIRE'], ['forge', 'FORGE'], ['altar', 'ALTAR']];
+function playButtons() {
+  const list = [
+    B(214, 16, 26, 14, muted ? 'OFF' : 'SND', () => setMuted(!muted), { small: true }),
+    B(242, 16, 24, 14, 'II', () => { scene = 'pause'; save(); }, { small: true }),
+    B(4, 217, 30, 18, '-', () => setCorr(state.corr - 1), { on: state.corr > 0, id: 'minus' }),
+    B(236, 217, 30, 18, '+', () => setCorr(state.corr + 1), { on: state.corr < 5, id: 'plus' }),
+  ];
+  for (let i = 0; i < 5; i++) list.push(B(36 + i * 40, 217, 38, 18, '', () => setCorr(i + 1), { hidden: true }));
+  TABS.forEach(([id, label], i) => list.push(B(1 + i * 67, 249, 66, 17, label, () => { state.tab = id; }, { tab: true, id: 'tab-' + id, active: state.tab === id })));
+  const d = state.dg;
+  if (state.tab === 'empire') {
+    ['thrall', 'mill', 'well'].forEach((h, i) => list.push(B(184, 276 + i * 52, 78, 36, 'BUY', () => buy(h), { on: state.coins >= price(h), sub: fmt(price(h)), coin: true, id: 'buy-' + h })));
+    if (openPlots() < 12) list.push(B(184, 432, 78, 36, 'DIG', buyPlot, { on: state.coins >= plotPrice(), sub: fmt(plotPrice()), coin: true }));
+  } else if (state.tab === 'depths') {
+    if (d.phase === 'idle') {
+      if (d.waystone) {
+        list.push(B(6, 408, 126, 30, 'DESCEND (D)', () => descend(1), { id: 'descend', sub: 'DEPTH 1' }));
+        list.push(B(138, 408, 126, 30, 'WAYSTONE (W)', () => descend(5), { sub: 'DEPTH 5', id: 'way' }));
+      } else list.push(B(40, 408, 190, 30, 'DESCEND (D)', () => descend(1), { id: 'descend' }));
+    } else if (d.phase === 'choice') {
+      list.push(B(6, 408, 126, 30, 'PUSH DEEPER', pushDeeper, { id: 'descend', sub: '(D)' }));
+      list.push(B(138, 408, 126, 30, 'RETREAT', retreat, { id: 'retreat', sub: '(R) KEEP LOOT' }));
+    } else if (d.phase === 'fight' || d.phase === 'enter') {
+      list.push(B(70, 408, 130, 30, 'RETREAT (R)', retreat, { id: 'retreat' }));
+    }
+  } else if (state.tab === 'forge') {
+    ['blade', 'mail', 'charm'].forEach((s, i) => { if (state.gear[s] < 3) list.push(B(198, 304 + i * 70, 64, 28, 'FORGE', () => forge(s), { on: canForge(s), id: 'forge-' + s })); });
+  } else {
+    const armed = state.confirm && state.confirm.what === 'sacrifice';
+    list.push(B(40, 414, 190, 34, armed ? 'TAP AGAIN TO BURN IT' : 'SACRIFICE THE FARM', sacrifice, { on: soulsOffered() >= 1, danger: true }));
+  }
+  return list;
+}
+function titleButtons() {
+  if (!readSave()) return [B(65, 322, 140, 30, 'BEGIN', () => startGame(false))];
+  const armed = titleConfirm > 0;
+  return [
+    B(65, 306, 140, 30, 'CONTINUE', () => startGame(true)),
+    B(65, 342, 140, 24, armed ? 'TAP AGAIN: ERASE' : 'NEW FARM', () => { if (armed) startGame(false); else titleConfirm = 3; }, { danger: armed }),
+  ];
+}
+let titleConfirm = 0, pauseConfirm = 0;
+function pauseButtons() {
+  return [
+    B(65, 150, 140, 30, 'RESUME', () => { scene = 'play'; }),
+    B(65, 188, 140, 30, muted ? 'SOUND: OFF' : 'SOUND: ON', () => setMuted(!muted)),
+    B(65, 226, 140, 30, pauseConfirm > 0 ? 'TAP AGAIN: ERASE' : 'NEW FARM', () => { if (pauseConfirm > 0) { pauseConfirm = 0; startGame(false); } else pauseConfirm = 3; }, { danger: pauseConfirm > 0 }),
+  ];
+}
+function resultButtons() {
+  return [
+    B(55, 320, 160, 32, 'KEEP GROWING', () => { scene = 'play'; }),
+    B(55, 360, 160, 24, 'NEW FARM', () => startGame(false)),
+  ];
+}
+const inside = (c, b) => c.x >= b.x && c.x <= b.x + b.w && c.y >= b.y && c.y <= b.y + b.h;
+function press(list) { for (const c of clicks) { const b = list().find(b => inside(c, b)); if (b) b.fn(); } }
+
+function playClick(c) {
+  if (state.away) { state.away = null; sfx('reap'); return; }
+  let best = null, bd = 18;
+  for (const r of raiders) { const d = Math.hypot(c.x - r.x, c.y - (r.y - 7)); if (d < bd) { bd = d; best = r; } }
+  if (best) return hitRaider(best);
+  const b = playButtons().find(b => inside(c, b));
+  if (b) { b.fn(); return; }
+  for (let i = 0; i < 12; i++) if (inside(c, plotRect(i))) return tapPlot(i);
+}
+
+// ---- Hints: the first minute, taught by doing ---------------------------------------------
+function hint() {
+  const f = state.flags, d = state.dg;
+  const plot = test => { const i = ORDER.find(i => state.plots[i].open && test(state.plots[i])); return i == null ? null : plotRect(i); };
+  const btn = id => playButtons().find(b => b.id === id);
+  const toTab = (tab, id) => state.tab !== tab ? btn('tab-' + tab) : (id ? btn(id) : null);
+  if (raiders.length) return { s: 'RAID! TAP THE GNAWER', c: C.red };
+  let r = plot(p => p.warn > 0); if (r) return { s: 'BLIGHT COMING! TAP THE RED PLOT', c: C.red, r };
+  r = plot(p => p.st === 'blight'); if (r) return { s: 'TAP BLIGHTED PLOTS TO CLEANSE', c: C.red, r };
+  if (!f.sowed) return { s: 'TAP THE GLOWING GRAVE TO SOW', r: plot(() => true) };
+  if (!f.reaped) { r = plot(p => p.st === 'ripe'); return r ? { s: 'IT IS RIPE! TAP TO REAP', r } : { s: 'IT RIPENS...' }; }
+  if (!state.owned.thrall && !state.souls) {
+    if (state.coins >= price('thrall')) return { s: 'BUY YOUR FIRST THRALL', r: toTab('empire', 'buy-thrall') };
+    return { s: 'SOW AND REAP TO AFFORD A THRALL', r: plot(p => p.st !== 'grow') };
+  }
+  if (!f.descended) return { s: 'THRALLS FARM ALONE. GO BELOW', r: toTab('depths', 'descend') };
+  if (!f.banked) {
+    if (d.phase === 'choice') return { s: 'RETREAT TO KEEP YOUR GRAVE IRON', r: toTab('depths', 'retreat') };
+    if (d.phase === 'idle') return { s: 'DESCEND, THEN RETREAT WITH IRON', r: toTab('depths', 'descend') };
+    return { s: 'YOUR HERO FIGHTS ALONE' };
+  }
+  if (!f.gotRot) {
+    if (!f.raised || !state.corr) return { s: 'RAISE CORRUPTION: TAP +', r: btn('plus') };
+    r = plot(p => p.bloom); return r ? { s: 'REAP THE PURPLE ROTBLOOM', r } : { s: 'SOW PLOTS: ROTBLOOMS GROW IN ROT', r: plot(p => p.st === 'empty') };
+  }
+  if (!state.gear.blade) {
+    const c = cost('blade', 1);
+    if (state.iron < c.iron) return { s: 'BRING MORE GRAVE IRON UP', r: toTab('depths', 'descend') };
+    if (state.rot < c.rot) return { s: 'GROW ROTBLOOM: CORRUPTION UP' };
+    return { s: 'FORGE THE BLADE', r: toTab('forge', 'forge-blade') };
+  }
+  if (!f.bladeKill) return { s: 'DESCEND: THE HOUND FALLS FASTER', r: d.phase === 'idle' ? toTab('depths', 'descend') : null };
+  if (f.won) return { s: 'THE LORD IS DEAD. GROW AS YOU WILL', quiet: true };
+  if (!f.elite && d.deepest >= 3) return { s: 'FORGE UP: THE GALLOWS KNIGHT WAITS', quiet: true };
+  return { s: 'SLAY THE GRAVE LORD ON DEPTH 8', quiet: true };
+}
+
+// ---- Drawing: backdrop ---------------------------------------------------------------------
+const backdrop = (() => {
+  const c = document.createElement('canvas'); c.width = W; c.height = 182;
+  const g = c.getContext('2d'), r = mulberry(41);
+  const q = (x, y, w, h, col) => { g.fillStyle = col; g.fillRect(x, y, w, h); };
+  ['#070918', '#0a0d20', '#0e1229', '#121731', '#171d3a'].forEach((col, i) => q(0, i * 12, W, 12, col));
+  for (let i = 0; i < 60; i++) q((r() * W) | 0, (r() * 36) | 0, 1, 1, r() < 0.2 ? '#cfd4f0' : '#545c8c');
+  // crescent moon, cut row by row
+  [[4,9],[2,8],[1,7],[0,6],[0,5],[0,5],[0,5],[0,6],[1,7],[2,9],[4,11]].forEach(([a, b], i) => q(203 + a, 6 + i, b - a + 1, 1, '#e8dfc8'));
+  for (let x = 0; x < W; x++) { const h = 12 + Math.sin(x / 23) * 5 + Math.sin(x / 7) * 1.5; q(x, 58 - h | 0, 1, h + 4 | 0, '#0c0f22'); }
+  // crooked graves and a dead tree
+  const grave = (x, y, h, lean) => {
+    for (let i = 0; i < h; i++) { const gx = x + Math.round(i * lean) + (i > h - 3 ? 1 : 0), gw = i > h - 3 ? 6 : 8; q(gx - 1, y - i, gw + 2, 1, '#05060d'); q(gx, y - i, gw, 1, '#3f487c'); q(gx, y - i, 1, 1, '#7a86c4'); }
+    const top = x + Math.round(h * 0.6 * lean); q(top + 3, y - h + 4, 2, 6, '#141830'); q(top + 1, y - h + 6, 6, 1, '#141830');
+  };
+  grave(66, 62, 15, 0.15); grave(84, 63, 11, -0.2); grave(170, 62, 13, -0.12); grave(188, 64, 18, 0.1); grave(112, 61, 9, 0.25);
+  const branch = (x, y, dx, dy, n, w) => { for (let i = 0; i < n; i++) { x += dx + (r() - 0.5); y += dy + (r() - 0.5) * 0.6; q(x | 0, y | 0, w, 2, '#05060d'); if (w > 1 && r() < 0.18) branch(x, y, r() < 0.5 ? -0.9 : 0.9, -0.7, 8, 1); } };
+  branch(140, 62, -0.15, -1.1, 30, 3); branch(139, 42, 0.8, -0.6, 14, 2); branch(137, 46, -0.9, -0.4, 14, 2);
+  // soil
+  q(0, 58, W, 124, '#17111e');
+  for (let i = 0; i < 1100; i++) q((r() * W) | 0, 58 + (r() * 124) | 0, r() < 0.2 ? 2 : 1, 1, ['#1e1628', '#100c18', '#241a2c'][(r() * 3) | 0]);
+  // thorn fence
+  q(0, 62, W, 1, '#05060d'); q(0, 63, W, 1, '#3a2e44');
+  for (let x = 3; x < W; x += 9) { const h = 7 + ((r() * 5) | 0), lean = r() < 0.5 ? -1 : 1; for (let i = 0; i < h; i++) q(x + (i > h / 2 ? lean : 0), 66 - i, 2, 1, '#453650'); q(x - 2 * lean, 60, 2, 1, '#453650'); }
+  return c;
+})();
+const veins = (() => {
+  const r = mulberry(1312), list = [];
+  const walk = (x, y, dx, dy, n, minX, maxX, delay, soil) => {
+    const pts = [];
+    for (let i = 0; i < n; i++) {
+      x += dx + (r() - 0.5) * 1.4; y += dy + (r() - 0.5) * 1.4;
+      x = Math.max(minX, Math.min(maxX, x)); pts.push([x | 0, y | 0]);
+      if (i > 6 && r() < 0.05 && n > 14) walk(x, y, dy * 0.7 + (r() - 0.5), dx * 0.7 + (r() - 0.5), 12, minX, maxX, delay + i / n * 0.5, soil);
+    }
+    list.push({ pts, delay, soil });
+  };
+  // edge veins stay in the margins so they never cover words
+  for (let i = 0; i < 6; i++) { walk(0, 475 - i * 62, 0.12, -0.9, 60, 0, 3, i * 0.12, false); walk(269, 440 - i * 74, -0.12, i % 2 ? 0.9 : -0.9, 60, 266, 269, 0.05 + i * 0.12, false); }
+  for (let i = 0; i < 5; i++) { walk(0, 100 + i * 22, 0.85, (r() - 0.5), 44, 0, 52, i * 0.15, true); walk(269, 92 + i * 23, -0.85, (r() - 0.5), 44, 216, 269, 0.08 + i * 0.15, true); }
+  for (let i = 0; i < 6; i++) walk(30 + i * 42, 186, (r() - 0.5), -0.8, 36, 0, 269, 0.25 + i * 0.1, true);
+  return list;
+})();
+function drawVeins(soil) {
+  const level = state.veins / 5;
+  if (level < 0.02) return;
+  const pulse = (state.t * 22) % 60;
+  for (const v of veins) {
+    if (v.soil !== soil) continue;
+    const grow = Math.max(0, Math.min(1, (level * 1.5 - v.delay * 0.6)));
+    const n = Math.floor(v.pts.length * grow);
+    for (let i = 0; i < n; i++) {
+      const [x, y] = v.pts[i], hot = Math.abs((i % 60) - pulse) < 5;
+      if (i < n * 0.45) rect(x, y, 2, 2, hot ? C.green : C.greenD); else rect(x, y, 1, 1, hot ? '#d4ff9a' : '#4f9a3a');
+    }
+  }
+}
+function drawMill(x, y, t) {
+  for (let i = 0; i < 16; i++) rect(x - 3 - (i < 6 ? 1 : 0), y - i, 7 + (i < 6 ? 2 : 0), 1, i % 4 === 3 ? '#8d8270' : '#c8bda4');
+  rect(x - 1, y - 5, 3, 5, C.amber);
+  for (let k = 0; k < 4; k++) { const a = t * 1.4 + k * Math.PI / 2; for (let i = 2; i < 12; i++) { rect(x + Math.cos(a) * i, y - 15 + Math.sin(a) * i, 1, 1, C.bone); if (i > 5) rect(x + Math.cos(a + 0.22) * i, y - 15 + Math.sin(a + 0.22) * i, 1, 1, '#8d8270'); } }
+  rect(x - 1, y - 16, 3, 3, C.black);
+}
+function drawWell(x, y, t) {
+  rect(x - 8, y - 6, 17, 7, C.black); rect(x - 7, y - 5, 15, 5, '#59628c'); rect(x - 5, y - 6, 11, 2, C.green);
+  for (let i = -7; i < 8; i += 4) rect(x + i, y - 3, 1, 3, '#2c3254');
+  rect(x - 7, y - 15, 2, 10, '#453650'); rect(x + 6, y - 15, 2, 10, '#453650'); rect(x - 9, y - 17, 19, 2, '#6a5474');
+  const k = (t * 9 + x) % 12; rect(x - 2, y - 8 - k, 1, 2, C.green); rect(x + 3, y - 7 - ((k + 6) % 12), 1, 1, '#d4ff9a');
+}
+function drawCandle(x, y, t) {
+  const f = Math.floor(t * 7 + x) % 3;
+  ctx.globalAlpha = 0.055;
+  for (const R of [13, 9, 5]) for (let dy = -R; dy <= R; dy++) { const half = Math.floor(Math.sqrt(R * R - dy * dy)); rect(x - half, y - 6 + dy, half * 2 + 1, 1, C.amber); }
+  ctx.globalAlpha = 1;
+  rect(x - 1, y - 5, 3, 6, C.bone); rect(x, y - 8 - (f === 0 ? 1 : 0), 1, 3 + (f === 0 ? 1 : 0), C.amber); rect(x + (f === 2 ? 1 : 0), y - 7, 1, 1, '#fff3c0');
+}
+function drawPlot(i, t) {
+  const p = state.plots[i], r = plotRect(i);
+  const x = r.x + (p.shake > 0 ? (Math.floor(t * 40) % 2 ? 1 : -1) : 0), y = r.y;
+  if (!p.open) {
+    const next = i === ORDER[openPlots()];
+    ctx.globalAlpha = next ? 1 : 0.6;
+    for (let k = 0; k < r.w; k += 4) { rect(x + k, y + 5, 2, 1, '#4a3a54'); rect(x + k, y + r.h - 1, 2, 1, '#4a3a54'); }
+    for (let k = 5; k < r.h; k += 4) { rect(x, y + k, 1, 2, '#4a3a54'); rect(x + r.w - 1, y + k, 1, 2, '#4a3a54'); }
+    if (next) { const c = state.coins >= plotPrice() ? C.amber : C.dim; text('+PLOT', x + 21, y + 8, c); text(fmt(plotPrice()), x + 21, y + 17, c); }
+    ctx.globalAlpha = 1; return;
+  }
+  if (!state.flags.sowed) {
+    const a = 0.10 + 0.06 * Math.sin(t * 5);
+    for (const m of [9, 6, 3]) { ctx.globalAlpha = a; rect(x - m, y + 6 - m, r.w + m * 2, r.h - 6 + m * 2, C.green); }
+    ctx.globalAlpha = 1;
+  }
+  // a grave mound: stone-edged bed, wet when sown
+  rect(x, y + 6, r.w, r.h - 6, C.black); rect(x + 1, y + 7, r.w - 2, r.h - 8, '#6a6488'); rect(x + 3, y + 9, r.w - 6, r.h - 12, p.st === 'empty' ? '#46303a' : '#2a1a26');
+  for (let k = 5; k < r.w - 4; k += 7) { rect(x + k, y + 12, 4, 1, '#1a1018'); rect(x + k + 2, y + 19, 4, 1, '#1a1018'); }
+  const cx = x + 21;
+  if (p.st === 'grow' || p.st === 'ripe') {
+    const stage = p.st === 'ripe' ? 3 : p.g < 0.3 ? 0 : p.g < 0.65 ? 1 : 2;
+    const stem = p.bloom ? C.purple : '#6fbf45';
+    for (const dx of [-11, 1, 12]) {
+      const bx = cx + dx - 1, by = y + 21 - (dx === 1 ? 2 : 0);
+      if (stage === 0) { rect(bx - 2, by - 2, 6, 3, '#6a4a50'); rect(bx, by - 3, 2, 1, stem); }
+      if (stage === 1) { rect(bx, by - 6, 2, 6, stem); rect(bx - 3, by - 7, 3, 2, stem); rect(bx + 2, by - 8, 3, 2, stem); }
+      if (stage === 2) { rect(bx, by - 10, 2, 10, '#3f7a38'); rect(bx - 3, by - 7, 3, 2, stem); rect(bx + 2, by - 9, 3, 2, stem); rect(bx - 1, by - 13, 4, 4, p.bloom ? '#5e3a8c' : '#8a8264'); }
+      if (stage === 3) {
+        const bob = Math.floor(t * 3 + dx) % 2;
+        rect(bx, by - 8, 2, 8, '#3f7a38'); rect(bx - 3, by - 5, 3, 2, '#6fbf45'); rect(bx + 2, by - 6, 3, 2, '#6fbf45');
+        if (p.bloom) { rect(bx - 4, by - 15 - bob, 2, 5, C.purple); rect(bx + 4, by - 15 - bob, 2, 5, C.purple); rect(bx - 2, by - 13 - bob, 6, 6, C.purple); rect(bx, by - 17 - bob, 2, 5, C.purple); rect(bx, by - 12 - bob, 2, 3, '#d4ff9a'); }
+        else { rect(bx - 3, by - 15 - bob, 8, 8, C.black); rect(bx - 2, by - 14 - bob, 6, 6, C.bone); rect(bx - 1, by - 12 - bob, 1, 2, C.black); rect(bx + 2, by - 12 - bob, 1, 2, C.black); rect(bx - 1, by - 9 - bob, 4, 1, '#a2967e'); rect(bx, by - 17 - bob, 2, 3, C.amber); }
+      }
+    }
+    if (p.st === 'grow') { rect(x + 3, y + r.h - 3, r.w - 6, 2, C.black); rect(x + 3, y + r.h - 3, (r.w - 6) * p.g, 2, C.green); }
+    else if (Math.floor(t * 4) % 2) frameRect(x, y + 6, r.w, r.h - 6, p.bloom ? C.purple : C.amber);
+  }
+  if (p.st === 'blight') {
+    rect(x + 3, y + 9, r.w - 6, r.h - 12, '#0c160e');
+    for (let k = 0; k < 6; k++) { const bx = x + 6 + k * 6, h = 7 + (k * 5) % 8; for (let j = 0; j < h; j++) rect(bx + ((j >> 2) % 2 ? 1 : -1), y + 21 - j, 2, 1, C.greenD); rect(bx - 3, y + 21 - h / 2, 3, 1, C.green); rect(bx + 2, y + 18 - h / 2, 2, 1, C.green); }
+    for (let k = 0; k < p.taps; k++) rect(x + 4 + k * 5, y + r.h - 4, 3, 2, C.bone);
+  }
+  if (p.warn > 0) {
+    const on = Math.floor(t * 10) % 2;
+    if (on) { ctx.globalAlpha = 0.35; rect(x, y + 6, r.w, r.h - 6, C.red); ctx.globalAlpha = 1; }
+    frameRect(x - 1, y + 5, r.w + 2, r.h - 4, on ? C.red : C.bone);
+    rect(x + 20, y - 3, 3, 6, C.red); rect(x + 20, y + 4, 3, 2, C.red);
+  }
+}
+function drawFarm() {
+  const t = state.t;
+  ctx.drawImage(backdrop, 0, 30);
+  for (let i = 0; i < Math.min(state.owned.mill, 3); i++) drawMill(14 + i * 18, 94 + (i % 2) * 5 - 8, t + i);
+  for (let i = 0; i < Math.min(state.owned.well, 3); i++) drawWell(254 - i * 20, 94 + (i % 2) * 5 - 8, t);
+  if (state.owned.mill > 3) text('X' + state.owned.mill, 28, 99, C.bone);
+  if (state.owned.well > 3) text('X' + state.owned.well, 240, 99, C.bone);
+  drawVeins(true);
+  drawCandle(34, 168, t); drawCandle(236, 150, t); drawCandle(24, 128, t + 1);
+  for (let i = 0; i < 12; i++) drawPlot(i, t);
+  for (const w of [...workers].sort((a, b) => a.y - b.y)) {
+    const bob = w.work > 0 ? (Math.floor(w.t * 10) % 2) * 2 : Math.floor(w.t * 5) % 2;
+    draw(SPR.thrall, w.x, w.y - bob + 1, 1, { flip: w.flip });
+  }
+  if (state.owned.thrall > 6) text('THRALLS X' + state.owned.thrall, 266, 177, C.green, 1, 'right');
+  draw(heroSprites[state.gear.blade], 22, 186, 1, { alpha: state.dg.phase === 'idle' || state.dg.phase === 'rest' ? 1 : 0.18 });
+  for (const r of raiders) {
+    draw(SPR.gnawer, r.x, r.y - (Math.floor(r.t * 8) % 2), 1, { flip: r.dx > 0, white: r.flash > 0 });
+    for (let k = 0; k < r.hp; k++) rect(r.x - 7 + k * 5, r.y - 17, 3, 2, C.red);
+    if (Math.floor(r.t * 4) % 2) frameRect(r.x - 12, r.y - 20, 24, 23, C.red);
+  }
+}
+
+// ---- Drawing: interface ---------------------------------------------------------------------
+function drawButton(b) {
+  if (b.hidden) return;
+  if (b.tab) {
+    box(b.x, b.y, b.w, b.h, b.active ? C.panel2 : C.night, b.active ? C.amber : C.edge);
+    text(b.label, b.x + b.w / 2, b.y + 5, b.active ? C.amber : C.dim);
+    const alert = (b.id === 'tab-depths' && state.dg.phase === 'choice') || (b.id === 'tab-forge' && ['blade', 'mail', 'charm'].some(canForge));
+    if (alert && Math.floor(state.t * 3) % 2) { rect(b.x + b.w - 7, b.y + 3, 3, 5, C.red); rect(b.x + b.w - 7, b.y + 9, 3, 2, C.red); }
+    return;
+  }
+  const fill = !b.on ? C.night2 : b.danger ? C.redD : C.amberD, edge = !b.on ? C.edge : b.danger ? C.red : C.amber;
+  const col = b.on ? C.bone : C.faint;
+  box(b.x, b.y, b.w, b.h, fill, edge);
+  if (b.on) rect(b.x + 2, b.y + 2, b.w - 4, 1, b.danger ? '#a83440' : '#a8682c');
+  const cx = b.x + b.w / 2, big = b.label === '-' || b.label === '+';
+  if (big) { const mx = Math.floor(cx), my = b.y + 8; rect(mx - 5, my, 11, 3, col); if (b.label === '+') rect(mx - 1, my - 4, 3, 11, col); return; }
+  if (b.sub != null) {
+    text(b.label, cx, b.y + b.h / 2 - 10, col);
+    if (b.coin) { const w = textW(b.sub) + 9; draw(ICON.coin, cx - w / 2 + 3, b.y + b.h / 2 + 11, 1, { alpha: b.on ? 1 : 0.5 }); text(b.sub, cx - w / 2 + 9, b.y + b.h / 2 + 3, col, 1, 'left'); }
+    else text(b.sub, cx, b.y + b.h / 2 + 3, col);
+  } else text(b.label, cx, b.y + Math.floor((b.h - 7) / 2), col);
+}
+function drawHud() {
+  rect(0, 0, W, 30, C.night); rect(0, 29, W, 1, C.edge);
+  draw(ICON.coin, 9, 15, 1);
+  text(fmt(state.shown), 17, 4, C.bone, 2, 'left');
+  text('+' + fmt(liveRate(), true) + '/S', 17, 21, C.green, 1, 'left');
+  if (state.souls) text('X' + soulMult().toFixed(2), 108, 21, C.purple, 1, 'left');
+  [['iron', C.iron], ['ember', C.ember], ['rot', C.purple]].forEach(([k, c], i) => {
+    const x = 148 + i * 40; draw(ICON[k], x, 12, 1); text(fmt(state[k]), x + 7, 4, c, 1, 'left');
+  });
+}
+function drawCorruption() {
+  const c = state.corr;
+  rect(0, 206, W, 43, C.night); rect(0, 206, W, 1, C.edge);
+  const word = ['CALM', 'CALM', 'STIRRING', 'HUNGRY', 'RAGING', 'FERAL'][c];
+  const col = c < 2 ? C.green : c < 3 ? C.amber : C.red;
+  text('CORRUPTION', 6, 208, C.green, 1, 'left');
+  text(c + '/5 ' + word, 264, 208, col, 1, 'right');
+  for (let i = 0; i < 5; i++) {
+    const x = 36 + i * 40, lit = i < c, lc = i < 1 ? C.greenD : i < 2 ? '#8a6a20' : C.redD, hi = i < 1 ? C.green : i < 2 ? C.amber : C.red;
+    box(x, 217, 38, 18, lit ? lc : C.night2, lit ? hi : C.edge);
+    // a thorn that grows with each step
+    const h = 4 + i * 2; for (let j = 0; j < h; j++) rect(x + 18 + ((j >> 1) % 2), 231 - j, 2, 1, lit ? hi : C.edge);
+    rect(x + 15, 231 - h / 2, 3, 1, lit ? hi : C.edge); rect(x + 21, 229 - h / 2, 3, 1, lit ? hi : C.edge);
+  }
+  const eff = c === 0 ? 'NO ROT: SLOW CROPS, NO ROTBLOOM' : 'GROW +' + Math.round((speedMult() - 1) * 100) + '% COIN +' + Math.round((yieldMult() - 1) * 100) + '% BLOOM ' + Math.round(rotChance() * 100) + '%';
+  text(eff, 135, 239, c === 0 ? C.dim : C.bone);
+}
+function drawEmpire() {
+  ['thrall', 'mill', 'well'].forEach((h, i) => {
+    const y = 270 + i * 52, n = state.owned[h], every = tune.milestone_every;
+    box(4, y, 262, 49, C.panel, C.edge);
+    if (h === 'thrall') draw(BIG.thrall, 22, y + 39); else if (h === 'mill') drawMill(22, y + 38, state.t); else drawWell(22, y + 34, state.t);
+    text(HELPERS[h].name + (n ? ' X' + n : ''), 40, y + 5, C.bone, 1, 'left');
+    text(HELPERS[h].note, 40, y + 15, C.dim, 1, 'left');
+    text(n ? '+' + fmt(n * helperEach(h), true) + '/S' : 'EACH +' + fmt(helperEach(h), true) + '/S', 40, y + 25, C.green, 1, 'left');
+    rect(40, y + 36, 56, 7, C.black); rect(41, y + 37, 54 * ((n % every) / every), 5, C.amber);
+    text((every - n % every) + ' TO X' + tune.milestone_mult, 100, y + 36, C.amber, 1, 'left');
+  });
+  box(4, 426, 262, 49, C.panel, C.edge);
+  rect(10, 446, 24, 14, '#6a6488'); rect(12, 448, 20, 10, '#46303a');
+  text('PLOTS ' + openPlots() + '/12', 40, 436, C.bone, 1, 'left');
+  text(openPlots() < 12 ? 'DIG A NEW GRAVE BED' : 'THE FIELD IS FULL', 40, 448, C.dim, 1, 'left');
+  text(state.owned.thrall ? 'FIELD ' + fmt(fieldRate(), true) + '/S' : 'TAP PLOTS BY HAND', 40, 460, C.green, 1, 'left');
+}
+function hpBar(x, y, w, v, max, c) { rect(x, y, w, 8, C.black); rect(x + 1, y + 1, (w - 2) * Math.max(0, v / max), 6, c); frameRect(x, y, w, 8, C.edge); }
+function drawDepths() {
+  const d = state.dg, s = stats(), t = state.t;
+  const sx = anim.shake > 0 ? (Math.floor(t * 50) % 2 ? 2 : -2) : 0;
+  ctx.save(); ctx.translate(sx, 0);
+  rect(4, 268, 262, 108, '#0d0c18');
+  const deepCol = d.floor >= 5 && d.phase !== 'idle' ? '#231a34' : '#1c2038';
+  for (let row = 0; row < 9; row++) for (let col = -1; col < 11; col++) { const x = 4 + col * 28 + (row % 2) * 14, y = 268 + row * 10; const a = Math.max(4, x), b = Math.min(266, x + 26); if (b > a) rect(a, y, b - a, 8, (row * 7 + col * 3) % 5 ? deepCol : '#151830'); }
+  rect(4, 358, 262, 18, '#2a2438'); rect(4, 358, 262, 2, '#4a4064');
+  for (let x = 12; x < 262; x += 23) rect(x, 366 + (x % 3), 7, 2, '#171320');
+  // archway and torches
+  rect(122, 316, 26, 42, C.black); rect(125, 312, 20, 4, C.black); rect(129, 309, 12, 3, C.black);
+  drawCandle(18, 336, t); drawCandle(252, 336, t + 2);
+  const home = d.phase === 'idle' || d.phase === 'rest';
+  const lunge = anim.hero > 0 ? 14 : 0;
+  const fleeX = d.phase === 'flee' ? -(1 - d.timer / Math.max(0.1, tune.flee_time)) * 40 : 0;
+  draw(bigHero[state.gear.blade], 70 + lunge + fleeX, 361 - (d.phase === 'enter' ? (Math.floor(t * 10) % 2) * 2 : Math.floor(t * 2) % 2), 1, { white: anim.heroHurt > 0 });
+  if (lunge) for (let i = 0; i < 14; i++) rect(96 + Math.sin(i / 13 * Math.PI) * 14, 328 + i * 2, 2, 2, BLADE[state.gear.blade]);
+  if (d.poison > 0 && !home) for (let i = 0; i < 4; i++) rect(56 + i * 9, 340 - ((t * 20 + i * 9) % 24), 2, 2, C.green);
+  if (d.foe && !home) {
+    const f = d.foe, flunge = anim.foe > 0 ? -22 : 0;
+    const enter = d.phase === 'enter' ? d.timer * 60 : 0;
+    if (d.phase !== 'choice' && d.phase !== 'won') {
+      draw(BIG[f.kind], 196 + flunge + enter, 361 - Math.floor(t * 2.5) % 2, 1, { white: anim.foeHurt > 0 });
+      if (f.deep) { rect(190 + flunge + enter, 292, 3, 3, C.red); rect(200 + flunge + enter, 292, 3, 3, C.red); }
+      if (d.phase !== 'enter' && nextIsHeavy(f) && f.cd < 0.9 && Math.floor(t * 12) % 2) { rect(145, 308, 5, 14, C.red); rect(145, 325, 5, 4, C.red); text('HEAVY!', 147, 296, C.red); }
+    } else if (d.floor < FLOORS) draw(BIG[kindOf(d.floor + 1)], 196, 361, 1, { shade: true });
+    if (anim.spit > 0) { const px = 90 + (anim.spit / 0.35) * 80; rect(px, 332, 6, 5, C.green); rect(px + 6, 334, 5, 2, C.greenD); }
+  }
+  if (anim.corpse) draw(BIG[anim.corpse.kind], 196, 361 + (0.7 - anim.corpse.t) * 12, 1, { white: Math.floor(anim.corpse.t * 20) % 2 === 0, alpha: anim.corpse.t / 0.7 });
+  if (!d.foe || home) { for (let i = 0; i < 6; i++) rect(176 + i * 7, 354 - (i % 3) * 2, 5, 4 + (i % 3) * 2, '#3a3450'); }
+  ctx.restore();
+  frameRect(4, 268, 262, 108, C.edge);
+  // names and bars
+  text(home ? 'SURFACE' : 'DEPTH ' + d.floor + '/' + FLOORS, 10, 272, C.amber, 1, 'left');
+  hpBar(10, 282, 84, d.hp, s.hp, C.green);
+  text('HP ' + Math.ceil(d.hp) + '/' + s.hp, 10, 293, C.bone, 1, 'left');
+  if (d.foe && (d.phase === 'fight' || d.phase === 'enter' || d.phase === 'flee')) {
+    const f = d.foe;
+    text((f.deep ? 'DEEP ' : '') + KIND_NAME[f.kind], 260, 272, C.red, 1, 'right');
+    hpBar(176, 282, 84, f.hp, f.max, C.red);
+    text('HIT ' + f.hits + ' OF ' + (f.hits + Math.ceil(f.hp / s.atk)), 260, 293, C.bone, 1, 'right');
+  }
+  // under the view
+  const bag = d.bag;
+  if (!home) {
+    text('CARRIED', 8, 381, C.dim, 1, 'left');
+    draw(ICON.iron, 66, 389, 1); text(bag.iron, 73, 381, C.iron, 1, 'left');
+    draw(ICON.ember, 108, 389, 1); text(bag.ember, 114, 381, C.ember, 1, 'left');
+    draw(ICON.coin, 148, 389, 1); text(fmt(bag.coin), 154, 381, C.amber, 1, 'left');
+  } else text(d.note || 'IRON AND EMBERS WAIT BELOW', 135, 381, d.note.startsWith('DEFEATED') ? C.red : C.dim);
+  const word = d.phase === 'choice' ? forecast(d.floor + 1, d.hp) : d.phase === 'idle' ? forecast(1, s.hp) : '';
+  const wc = word === 'SAFE' ? C.green : word === 'RISKY' ? C.amber : C.red;
+  if (d.phase === 'choice') text('NEXT: ' + KIND_NAME[kindOf(d.floor + 1)] + ' - ' + word, 135, 394, wc);
+  if (d.phase === 'idle') text(d.waystone ? 'DEPTH 5 LOOKS ' + forecast(5, s.hp) : 'DEPTH 1 LOOKS ' + word, 135, 394, d.waystone ? C.amber : wc);
+  if (d.phase === 'flee') { text('FLEEING!', 135, 414, C.amber, 2); }
+  if (d.phase === 'rest') { text('THE HERO RESTS', 135, 412, C.dim); rect(70, 424, 130, 6, C.black); rect(71, 425, 128 * (1 - d.timer / Math.max(0.1, d.rest || 1)), 4, C.amber); }
+  // hero sheet and the way down
+  text('ATK ' + s.atk + '   ARMOUR ' + s.arm + '   HEAL ' + s.heal, 135, 444, C.bone);
+  for (let f = 1; f <= FLOORS; f++) {
+    const x = 14 + (f - 1) * 31, cleared = f <= d.deepest, here = !home && f === d.floor;
+    box(x, 456, 26, 18, here ? C.amberD : cleared ? '#243a2a' : C.night2, here ? C.amber : f === 4 || f === 8 ? C.red : C.edge);
+    text(f, x + 13, 461, here ? C.bone : cleared ? C.green : C.dim);
+  }
+}
+function drawForge() {
+  const s = stats();
+  ['blade', 'mail', 'charm'].forEach((slot, i) => {
+    const y = 268 + i * 70, tier = state.gear[slot], t = tier + 1;
+    box(4, y, 262, 68, C.panel, canForge(slot) ? C.amber : C.edge);
+    // icon
+    const col = TIER_COL[Math.min(3, t)];
+    rect(10, y + 8, 26, 30, C.black);
+    if (slot === 'blade') { for (let k = 0; k < 18; k++) rect(30 - k, y + 12 + k, 4, 2, col); rect(11, y + 26, 10, 3, C.amber); rect(10, y + 31, 4, 4, '#9a5a22'); }
+    if (slot === 'mail') { rect(13, y + 12, 20, 8, col); rect(16, y + 20, 14, 14, col); rect(20, y + 12, 6, 4, C.black); for (let k = 0; k < 3; k++) rect(17, y + 22 + k * 4, 12, 1, C.black); }
+    if (slot === 'charm') { rect(16, y + 11, 2, 8, C.amber); rect(28, y + 11, 2, 8, C.amber); rect(18, y + 18, 10, 2, C.amber); rect(17, y + 22, 12, 8, col); rect(19, y + 30, 8, 3, col); rect(21, y + 33, 4, 2, col); rect(21, y + 24, 3, 3, C.bone); }
+    if (tier >= 3) {
+      text(GEAR[slot].names[2], 42, y + 8, TIER_COL[3], 1, 'left');
+      text('MASTERWORK: NOTHING BETTER', 42, y + 24, C.dim, 1, 'left'); return;
+    }
+    text(GEAR[slot].names[tier], 42, y + 5, TIER_COL[t], 1, 'left');
+    text(tier ? 'NOW T' + tier : 'NEW', 260, y + 5, TIER_COL[tier], 1, 'right');
+    const next = gearStats({ ...state.gear, [slot]: t });
+    const up = (px, py) => { rect(px + 2, py, 1, 1, C.green); rect(px + 1, py + 1, 3, 1, C.green); rect(px, py + 2, 5, 1, C.green); rect(px + 2, py + 3, 1, 3, C.green); };
+    const lines = [];
+    if (slot === 'blade') {
+      const floor = tier === 0 ? 1 : Math.min(FLOORS, state.dg.deepest + 1), foe = makeFoe(floor);
+      lines.push('ATK ' + s.atk + ' > ' + next.atk);
+      lines.push((floor === 8 ? 'LORD' : kindOf(floor).toUpperCase()) + ' FALLS: ' + Math.ceil(foe.max / s.atk) + ' > ' + Math.ceil(foe.max / next.atk) + ' HITS');
+    } else if (slot === 'mail') { lines.push('HP ' + s.hp + ' > ' + next.hp); lines.push('ARMOUR ' + s.arm + ' > ' + next.arm); }
+    else { lines.push('HEAL PER KILL ' + s.heal + ' > ' + next.heal); lines.push('SWING ' + s.interval.toFixed(2) + 'S > ' + next.interval.toFixed(2) + 'S'); }
+    lines.forEach((l, k) => { const better = !(slot === 'charm' && k === 1 && next.interval >= s.interval); if (better) up(42, y + 17 + k * 10); text(l, 50, y + 17 + k * 10, better ? C.bone : C.dim, 1, 'left'); });
+    const c = cost(slot, t); let x = 12;
+    for (const [k, col2] of [['iron', C.iron], ['ember', C.ember], ['rot', C.purple], ['coin', C.amber]]) {
+      if (!c[k]) continue;
+      const have = k === 'coin' ? state.coins : state[k], str = k === 'coin' ? fmt(c[k]) : fmt(have) + '/' + c[k];
+      draw(ICON[k], x + 3, y + 60, 1); text(str, x + 10, y + 52, have >= c[k] ? col2 : C.red, 1, 'left'); x += textW(str) + 20;
+    }
+  });
+}
+function drawAltar() {
+  box(4, 268, 262, 208, C.panel, C.edge);
+  const t = state.t;
+  rect(105, 316, 60, 6, '#59628c'); rect(111, 322, 48, 14, '#2c3254'); rect(101, 336, 68, 5, '#59628c');
+  rect(125, 304, 20, 12, C.bone); rect(128, 308, 4, 4, C.black); rect(138, 308, 4, 4, C.black); rect(132, 314, 6, 3, '#a2967e');
+  drawCandle(110, 315, t); drawCandle(160, 315, t + 1.3);
+  for (let i = 0; i < 7; i++) rect(118 + i * 6, 303 - ((t * 12 + i * 7) % 22), 1, 2, C.purple);
+  text('THE BLACK ALTAR', 135, 276, C.purple);
+  const g = soulsOffered();
+  text('ALL COIN NOW X' + soulMult().toFixed(2), 135, 348, C.bone);
+  if (g >= 1) text('BURN IT FOR X' + (1 + (state.souls + g) * tune.soul_bonus).toFixed(2), 135, 360, C.green);
+  else text('EARN ' + fmt(Math.max(0, tune.soul_divisor - state.runEarned)) + ' MORE COIN FIRST', 135, 360, C.dim);
+  text('LOSE: COIN, PLOTS, THRALLS, MILLS', 135, 378, C.red);
+  text('KEEP: GEAR, IRON, EMBER, ROTBLOOM', 135, 390, C.green);
+  text('SOULS ' + state.souls + (g ? ' (+' + g + ')' : ''), 135, 402, C.purple);
+  text('DEEPEST DEPTH ' + state.dg.deepest + '/' + FLOORS, 135, 458, C.dim);
+}
+function drawHint() {
+  const h = hint();
+  const msg = state.banner ? state.banner : { s: h.s, c: h.c || (h.quiet ? C.dim : C.amber) };
+  const w = Math.min(262, textW(msg.s) + 10);
+  ctx.globalAlpha = 0.88; rect(135 - w / 2, 189, w, 15, C.black); ctx.globalAlpha = 1;
+  frameRect(135 - w / 2, 189, w, 15, h.quiet && !state.banner ? C.edge : msg.c);
+  text(msg.s, 135, 193, msg.c);
+  if (h.r && !state.away && !h.quiet) {
+    const p = Math.floor(state.t * 4) % 3 + 1, r = h.r, c = h.c || C.amber;
+    const x0 = r.x - p, y0 = r.y - p, x1 = r.x + r.w + p - 1, y1 = r.y + r.h + p - 1;
+    for (const [x, y, dx, dy] of [[x0, y0, 1, 1], [x1, y0, -1, 1], [x0, y1, 1, -1], [x1, y1, -1, -1]]) { rect(Math.min(x, x + dx * 6), y, 7, 1, c); rect(x, Math.min(y, y + dy * 6), 1, 7, c); }
+  }
+}
+function drawEffects() {
+  for (const b of fx.beams) {
+    if (b.y > 268 && state.tab !== 'depths') continue;
+    ctx.globalAlpha = Math.min(1, b.life) * 0.28; rect(b.x - 4, b.y - b.h, 9, b.h, b.c);
+    ctx.globalAlpha = Math.min(1, b.life) * 0.85; rect(b.x - 1, b.y - b.h, 3, b.h, b.c); rect(b.x, b.y - b.h, 1, b.h, '#fff'); ctx.globalAlpha = 1;
+  }
+  for (const p of fx.parts) rect(p.x, p.y, p.s, p.s, p.c);
+  for (const p of fx.pops) { ctx.globalAlpha = Math.min(1, p.life / p.max * 2); text(p.s, p.x, p.y, p.c, p.k); ctx.globalAlpha = 1; }
+}
+function drawPlay() {
+  rect(0, 0, W, H, C.night);
+  drawFarm();
+  drawCorruption();
+  rect(0, 249, W, H - 249, C.night);
+  ({ empire: drawEmpire, depths: drawDepths, forge: drawForge, altar: drawAltar })[state.tab]();
+  for (const b of playButtons()) drawButton(b);
+  drawHud();
+  for (const b of playButtons().slice(0, 2)) drawButton(b);
+  drawVeins(false);
+  drawEffects();
+  drawHint();
+  if (fx.flash > 0) { ctx.globalAlpha = Math.min(0.4, fx.flash * 0.4); rect(0, 0, W, H, fx.flashCol); ctx.globalAlpha = 1; }
+  if (state.away) {
+    const a = state.away, m = Math.floor(a.secs / 60), dur = m >= 60 ? Math.floor(m / 60) + 'H ' + (m % 60) + 'M' : m >= 1 ? m + 'M ' + Math.floor(a.secs % 60) + 'S' : Math.floor(a.secs) + 'S';
+    ctx.globalAlpha = 0.75; rect(0, 0, W, H, C.black); ctx.globalAlpha = 1;
+    box(20, 140, 230, 150, C.panel, C.amber);
+    text('WELCOME BACK', 135, 154, C.amber, 2);
+    text('YOU WERE AWAY ' + dur, 135, 182, C.dim);
+    text('YOUR EMPIRE EARNED', 135, 204, C.bone);
+    text('+' + fmt(a.earned), 135, 218, C.amber, 2);
+    text(a.lost ? 'THE ROT TOOK ' + a.lost + ' PLOT' + (a.lost > 1 ? 'S' : '') : 'THE FIELD HELD', 135, 244, a.lost ? C.red : C.green);
+    text('TAP TO RETURN', 135, 268, C.bone);
+  }
+}
+function scenery(t) {
+  rect(0, 0, W, H, C.night);
+  ctx.drawImage(backdrop, 0, 96);
+  rect(0, 0, W, 96, '#070918');
+  const r = mulberry(5); for (let i = 0; i < 70; i++) { const x = (r() * W) | 0, y = (r() * 96) | 0; if (Math.floor(t * 2 + i) % 9) rect(x, y, 1, 1, '#6a72a8'); }
+}
+
+// ---- Scenes ---------------------------------------------------------------------------------
+const scenes = {
+  figures: {
+    update(dt) { state.t += dt; },
+    draw() {
+      rect(0, 0, W, H, '#171d3a'); text('GRAVESOIL FIGURES', 135, 6, C.amber);
+      [[bigHero[0], 'HERO'], [BIG.thrall, 'THRALL'], [BIG.gnawer, 'GNAWER (RAIDER)'], [BIG.hound, 'BONE HOUND'],
+       [BIG.wight, 'GRAVE WIGHT'], [BIG.spitter, 'ROT SPITTER'], [BIG.knight, 'GALLOWS KNIGHT'], [BIG.lord, 'GRAVE LORD']].forEach(([s, n], i) => {
+        const x = 68 + (i % 2) * 135, y = 108 + Math.floor(i / 2) * 116;
+        draw(s, x, y - 6); text(n, x, y + 2, C.bone);
+      });
+    },
+  },
+  title: {
+    update(dt) {
+      state.t += dt; titleConfirm = Math.max(0, titleConfirm - dt); state.veins = 3;
+      if (pressed('Enter') || pressed('Space')) startGame(!!readSave()); else press(titleButtons);
+    },
+    draw() {
+      const t = state.t; scenery(t);
+      text('GRAVESOIL', 137, 42, C.greenD, 4); text('GRAVESOIL', 135, 40, C.bone, 4);
+      text('FEED THE ROT. RAISE AN EMPIRE.', 135, 78, C.green);
+      draw(hugeHero, 135, 240); draw(BIG.thrall, 56, 248); draw(BIG.thrall, 216, 234, 1, { flip: true });
+      drawCandle(100, 244, t); drawCandle(172, 250, t + 1);
+      state.veins = 3; drawVeins(false); drawVeins(true);
+      for (const b of titleButtons()) drawButton(b);
+      ['TAP OR CLICK EVERYTHING', 'SPACE: TEND A PLOT', 'LEFT / RIGHT: CORRUPTION', '1-4: PANELS   T: BUY THRALL', 'D: DESCEND   R: RETREAT', 'P: PAUSE   M: SOUND']
+        .forEach((l, i) => text(l, 135, 386 + i * 13, i ? C.dim : C.bone));
+    },
+  },
+  play: {
+    update(dt) {
+      if (state.away) {
+        if (pressed('Enter') || pressed('Space') || clicks.length) state.away = null;
+        return;
+      }
+      if (pressed('KeyP') || pressed('Escape')) { scene = 'pause'; save(); return; }
+      state.t += dt;
+      if (pressed('Space')) tend();
+      if (pressed('ArrowRight') || pressed('Equal')) setCorr(state.corr + 1);
+      if (pressed('ArrowLeft') || pressed('Minus')) setCorr(state.corr - 1);
+      TABS.forEach(([id], i) => { if (pressed('Digit' + (i + 1))) state.tab = id; });
+      if (pressed('KeyT')) buy('thrall');
+      if (pressed('KeyD')) { state.tab = 'depths'; if (state.dg.phase === 'choice') pushDeeper(); else descend(1); }
+      if (pressed('KeyW') && state.dg.waystone) { state.tab = 'depths'; descend(5); }
+      if (pressed('KeyR')) retreat();
+      if (pressed('KeyF')) { const s = ['blade', 'mail', 'charm'].find(canForge); if (s) { state.tab = 'forge'; forge(s); } }
+      for (const c of clicks) playClick(c);
+      if (scene !== 'play') return;
+      earn(passiveRate() * dt);
+      millT += dt;
+      if (millT > 2.5) {
+        millT = 0;
+        if (state.owned.mill) pop(30, 62, '+' + fmt(state.owned.mill * helperEach('mill') * 2.5), C.amber, 1, 0.9);
+        if (state.owned.well) pop(240, 66, '+' + fmt(state.owned.well * helperEach('well') * 2.5), C.green, 1, 0.9);
+      }
+      updateFarm(dt); updateWorkers(dt); updateDungeon(dt); updateFx(dt);
+      saveT += dt; if (saveT > 5) { saveT = 0; save(); }
+    },
+    draw: drawPlay,
+  },
+  pause: {
+    update(dt) {
+      pauseConfirm = Math.max(0, pauseConfirm - dt);
+      if (pressed('KeyP') || pressed('Escape')) { scene = 'play'; return; }
+      press(pauseButtons);
+    },
+    draw() {
+      drawPlay(); ctx.globalAlpha = 0.8; rect(0, 0, W, H, C.black); ctx.globalAlpha = 1;
+      box(40, 100, 190, 250, C.panel, C.edge); text('PAUSED', 135, 118, C.amber, 2);
+      for (const b of pauseButtons()) drawButton(b);
+      ['SPACE: TEND A PLOT', 'LEFT/RIGHT: CORRUPTION', '1-4: PANELS  T: THRALL', 'D: DESCEND  R: RETREAT', 'F: FORGE  W: WAYSTONE', 'P: RESUME  M: SOUND'].forEach((l, i) => text(l, 135, 270 + i * 12, C.dim));
+    },
+  },
+  results: {
+    update(dt) {
+      updateFx(dt);
+      if (pressed('Enter')) { scene = 'play'; return; }
+      press(resultButtons);
+    },
+    draw() {
+      const t = state.t; scenery(t); state.veins = state.corr; drawVeins(false);
+      text('THE GRAVE LORD', 135, 50, C.amber, 2); text('IS SLAIN', 135, 72, C.amber, 2);
+      draw(BIG.lord, 168, 204, 1, { shade: true }); draw(bigHero[state.gear.blade], 96, 210);
+      const m = Math.floor(state.t / 60), s = Math.floor(state.t % 60);
+      [['TIME ' + m + 'M ' + s + 'S', C.bone], ['COIN EARNED ' + fmt(state.score), C.amber], ['CORRUPTION AT THE END ' + state.corr + '/5', C.green], ['THRALLS ' + state.owned.thrall + '   SOULS ' + state.souls, C.purple]]
+        .forEach(([l, c], i) => text(l, 135, 238 + i * 16, c));
+      for (const b of resultButtons()) drawButton(b);
+      text('ENTER: KEEP GROWING', 135, 400, C.dim);
+      for (const p of fx.parts) rect(p.x, p.y, p.s, p.s, p.c);
+    },
+  },
+};
+
+// ---- Loop: fixed step, frame time clamped ---------------------------------------------
+function step() {
+  if (pressed('KeyM')) { setMuted(!muted); hit.delete('KeyM'); }
+  scenes[scene].update(STEP); hit.clear(); clicks.length = 0;
+}
+let last, acc = 0;
+function tick() {
+  const now = clock.now();
+  acc += Math.min(now - last, 0.25); last = now;
+  while (acc >= STEP) { step(); acc -= STEP; }
+  drawFrame();
+}
+function drawFrame() { scenes[scene].draw(); }
+function frame() { tick(); requestAnimationFrame(frame); }
+function timer() { if (document.visibilityState === 'visible' && clock.now() - last > 0.1) tick(); }
+
+window.game = {
+  get scene() { return scene; },
+  get state() { return state; },
+  press(code) { hit.add(code); },
+  hold(code, on) { on ? down.add(code) : down.delete(code); },
+  get events() { return events; },
+  step(n = 1, draw = true) {
+    for (let i = 0; i < n; i++) step();
+    if (draw) drawFrame();
+  },
+};
+
+reset();
+scene = params.get('scene') || 'title';
+last = clock.now();
+if (params.get('manual') === '1') drawFrame();
+else { requestAnimationFrame(frame); setInterval(timer, 50); }
+</script>
+</body>
+</html>

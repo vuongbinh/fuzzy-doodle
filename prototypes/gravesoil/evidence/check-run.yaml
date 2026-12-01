@@ -1,0 +1,155 @@
+# The one-shot's small check (check-run/1).
+# Written by one-shot-check.sh --record: the results are /prototype's reading of
+# evidence/self-check.tsv; never edited by hand.
+kind: check-run/1
+engine: web
+browser: "HeadlessChrome/157.0.0.0"
+time: "2026-12-01 08:27:08"
+checks:
+  - id: boots
+    result: pass
+    evidence:
+      - "evidence/self-check.tsv"
+  - id: shot
+    result: pass
+    evidence:
+      - "evidence/play.png"
+  - id: outlines
+    result: pass
+    evidence:
+      - "evidence/figures.png"
+  - id: brief-words
+    result: pass
+    evidence:
+      - "evidence/brief-words.tsv"
+  - id: emoji
+    result: pass
+    evidence:
+      - "evidence/self-check.tsv"
+  - id: nearest-game
+    result: pass
+    evidence:
+      - "evidence/nearest-game.txt"
+brief_checklist:
+  - id: L1
+    result: pass
+    evidence: "evidence/play.png"
+    item: "Look: moonlit gothic pixel art on one upright screen. The farm sits above, the dungeon and forge in panels below. Crooked, angular graves and thorns; a hooded hero and hunched thralls with distinct outlines. Blue-black ground held dim, sickly green for corruption, warm candle amber for safety and buttons, bone white for the hero and numbers, blood red for threats. Detail on faces, crops and loot; quiet backgrounds; one pixel size and a dark outline. Signature: glowing rot veins creep from the soil into the screen frame as corruption rises. Every figure drawn: no emoji, no plain circles. *(provisional)*"
+  - id: L2
+    result: pass
+    evidence: "index.html:735"
+    item: "References: Rusty's Retirement (small workers busy on a field), Stardew Valley (crop stages readable at a glance), Diablo (loot beams in rarity colours), Vampire Survivors (gothic pixel mood). *(guessed)*"
+  - id: L3
+    result: pass
+    evidence: "evidence/start.png"
+    item: "View: 2D · Camera: fixed, portrait. *(provisional)*"
+  - id: F1
+    result: not_run
+    mark: not assessed
+    why: "sowing, reaping, popping numbers and growth stages are in the code; the sounds could not be heard by this check"
+    evidence: "index.html:497"
+    item: "Cursed plots: sow and reap with popping numbers, visible growth stages and soft sounds"
+  - id: F2
+    result: pass
+    evidence: "index.html:681"
+    item: "Corruption dial: faster crops and rarer drops, with warned blight and farm raids"
+  - id: F3
+    result: pass
+    evidence: "index.html:735"
+    item: "Thralls with rising prices and shown output, visible at work, with a milestone bar that bursts; total and rate per second on top"
+  - id: F4
+    result: pass
+    evidence: "index.html:362"
+    item: "A first dungeon: auto-fights, push or retreat, 3 enemy kinds attacking differently, the Grave Lord, loot beams"
+  - id: F5
+    result: pass
+    evidence: "index.html:611"
+    item: "Two rare materials from below and rotbloom from corrupted soil (thin stand-in)"
+  - id: F6
+    result: pass
+    evidence: "index.html:1207"
+    item: "Forge a few gear pieces, compared better or worse, felt as fewer hits (thin stand-in)"
+  - id: F7
+    result: pass
+    evidence: "index.html:569"
+    item: "Sacrifice the farm for a lasting multiplier, shown before you confirm (thin stand-in)"
+  - id: F8
+    result: pass
+    evidence: "index.html:450"
+    item: "Saving, away earnings with a welcome-back summary, and smooth short big numbers"
+  - id: S1
+    result: pass
+    evidence: "index.html:489"
+    item: "cultivate a cursed farm · in the slice *(guessed)*"
+  - id: S2
+    result: pass
+    evidence: "index.html:643"
+    item: "explore dangerous dungeons · in the slice *(guessed)*"
+  - id: S3
+    result: pass
+    evidence: "index.html:611"
+    item: "collect rare resources · thin stand-in *(guessed)*"
+  - id: S4
+    result: pass
+    evidence: "index.html:669"
+    item: "craft equipment · thin stand-in *(guessed)*"
+  - id: S5
+    result: pass
+    evidence: "index.html:735"
+    item: "automated magical empire · in the slice *(guessed)*"
+  - id: S6
+    result: pass
+    evidence: "index.html:543"
+    item: "harnessing the power of corruption · in the slice *(guessed)*"
+  - id: S7
+    result: pass
+    evidence: "index.html:569"
+    item: "sacrifice reset · thin stand-in *(guessed)*"
+  - id: M1
+    result: pass
+    evidence: "evidence/start.png"
+    item: "A single grave plot glows."
+  - id: M2
+    result: pass
+    evidence: "index.html:511"
+    item: "Tap to sow, watch it ripen, tap to reap, and bone coins pop out."
+  - id: M3
+    result: pass
+    evidence: "config.js:17"
+    item: "A few harvests buy your first thrall, who farms alone."
+  - id: M4
+    result: pass
+    evidence: "index.html:606"
+    item: "Send the hero below, where they fight by themselves; retreat with grave iron."
+  - id: M5
+    result: pass
+    evidence: "index.html:696"
+    item: "Raise the corruption dial: the crops surge, veins creep, and a rare rotbloom sprouts."
+  - id: M6
+    result: pass
+    evidence: "config.js:60"
+    item: "Forge it with the iron into a blade, descend again, and the foe that took four hits falls in three *(guessed)*."
+  - id: C1
+    result: not_run
+    mark: not assessed
+    why: "the Gallows Knight waits on depth 4; when a player reaches it was not measured"
+    evidence: "index.html:353"
+    item: "A dangerous elite waits a few floors down, around minute 3."
+  - id: C2
+    result: pass
+    evidence: "index.html:659"
+    item: "Defeat loses the loot carried on that trip; gear and farm stay."
+  - id: C3
+    result: pass
+    evidence: "index.html:681"
+    item: "High corruption blights plots and draws raiders you must tap away."
+  - id: C4
+    result: pass
+    evidence: "config.js:80"
+    item: "Deeper floors hit harder, and the Grave Lord needs forged gear *(provisional)*."
+measures:
+  - id: step-time
+    value: 24.800
+    unit: ms
+    by: browser
+    detail: "mean 0.023 ms, slowest 24.800 ms, 2012 steps"

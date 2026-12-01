@@ -1,0 +1,28 @@
+L1	pass	evidence/play.png	upright screen, farm above panels, graves and thorn fence, green rot veins creeping at corruption 3, outlined drawn figures (evidence/figures.png)
+L2	pass	index.html:735	thralls working the field, crop stages (drawPlot), loot beams in material colours (onKill), moonlit pixel mood; read from code and shots
+L3	pass	evidence/start.png	2D fixed portrait screen
+F1	not_assessed	index.html:497	sowing, reaping, popping numbers and growth stages are in the code; the sounds could not be heard by this check
+F2	pass	index.html:681	dial changes speed and yield; blight warns before it takes; gnawers raid
+F3	pass	index.html:735	thralls walk and work; rising prices, output, milestone bar and total per second on screen (evidence/play.png); burst at index.html:539
+F4	pass	index.html:362	auto fight with push or retreat; hound, wight and spitter attack differently, plus Gallows Knight and Grave Lord; beams in onKill
+F5	pass	index.html:611	grave iron and wraith ember from below, rotbloom from corrupted plots (index.html:497)
+F6	pass	index.html:1207	three slots of three tiers with before and after values and hits to kill
+F7	pass	index.html:569	altar shows the new multiplier and needs a second tap
+F8	pass	index.html:450	save at index.html:436, away earnings and welcome-back box, short numbers in fmt with a counting total
+S1	pass	index.html:489	sow, grow, reap
+S2	pass	index.html:643	eight-depth dungeon
+S3	pass	index.html:611	three materials banked and spent
+S4	pass	index.html:669	forge wired to materials and hero stats
+S5	pass	index.html:735	thralls, bone mills and soul wells produce without input
+S6	pass	index.html:543	five-step dial wired to farm, wells, drops and raids
+S7	pass	index.html:569	sacrifice resets the farm for a lasting multiplier
+M1	pass	evidence/start.png	one open plot with a glow and a hint
+M2	pass	index.html:511	tap sows, grows, reaps with a coin number
+M3	pass	config.js:17	first thrall costs 12 and a harvest pays 4, so three harvests; it farms alone (index.html:735)
+M4	pass	index.html:606	hero fights alone; retreat banks the loot; first floor gives at least the blade iron
+M5	pass	index.html:696	first raise turns a growing plot into a rotbloom; speed and veins follow the dial
+M6	pass	config.js:60	hound health 20 against attack 5 is four hits, against 7 with the first blade is three
+C1	not_assessed	index.html:353	the Gallows Knight waits on depth 4; when a player reaches it was not measured
+C2	pass	index.html:659	a fall empties the carried bag only
+C3	pass	index.html:681	blight from level 2, gnawers walk to plots and are tapped away
+C4	pass	config.js:80	depths 5 to 7 multiply health and damage; by the numbers an unforged hero cannot outlast the Grave Lord

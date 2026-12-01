@@ -1,0 +1,41 @@
+time	2026-12-01 08:27:08
+keep	lines	0	pinned	0
+checklist	L1	unlisted	-	Look: moonlit gothic pixel art on one upright screen. The farm sits above, the dungeon and forge in panels below. Crooked, angular graves and thorns; a hooded hero and hunched thralls with distinct outlines. Blue-black ground held dim, sickly green for corruption, warm candle amber for safety and buttons, bone white for the hero and numbers, blood red for threats. Detail on faces, crops and loot; quiet backgrounds; one pixel size and a dark outline. Signature: glowing rot veins creep from the soil into the screen frame as corruption rises. Every figure drawn: no emoji, no plain circles. *(provisional)*	
+checklist	L2	unlisted	-	References: Rusty's Retirement (small workers busy on a field), Stardew Valley (crop stages readable at a glance), Diablo (loot beams in rarity colours), Vampire Survivors (gothic pixel mood). *(guessed)*	
+checklist	L3	unlisted	-	View: 2D · Camera: fixed, portrait. *(provisional)*	
+checklist	F1	unlisted	-	Cursed plots: sow and reap with popping numbers, visible growth stages and soft sounds	
+checklist	F2	unlisted	-	Corruption dial: faster crops and rarer drops, with warned blight and farm raids	
+checklist	F3	unlisted	-	Thralls with rising prices and shown output, visible at work, with a milestone bar that bursts; total and rate per second on top	
+checklist	F4	unlisted	-	A first dungeon: auto-fights, push or retreat, 3 enemy kinds attacking differently, the Grave Lord, loot beams	
+checklist	F5	unlisted	-	Two rare materials from below and rotbloom from corrupted soil (thin stand-in)	
+checklist	F6	unlisted	-	Forge a few gear pieces, compared better or worse, felt as fewer hits (thin stand-in)	
+checklist	F7	unlisted	-	Sacrifice the farm for a lasting multiplier, shown before you confirm (thin stand-in)	
+checklist	F8	unlisted	-	Saving, away earnings with a welcome-back summary, and smooth short big numbers	
+checklist	S1	unlisted	-	cultivate a cursed farm · in the slice *(guessed)*	
+checklist	S2	unlisted	-	explore dangerous dungeons · in the slice *(guessed)*	
+checklist	S3	unlisted	-	collect rare resources · thin stand-in *(guessed)*	
+checklist	S4	unlisted	-	craft equipment · thin stand-in *(guessed)*	
+checklist	S5	unlisted	-	automated magical empire · in the slice *(guessed)*	
+checklist	S6	unlisted	-	harnessing the power of corruption · in the slice *(guessed)*	
+checklist	S7	unlisted	-	sacrifice reset · thin stand-in *(guessed)*	
+checklist	M1	unlisted	-	A single grave plot glows.	
+checklist	M2	unlisted	-	Tap to sow, watch it ripen, tap to reap, and bone coins pop out.	
+checklist	M3	unlisted	-	A few harvests buy your first thrall, who farms alone.	
+checklist	M4	unlisted	-	Send the hero below, where they fight by themselves; retreat with grave iron.	
+checklist	M5	unlisted	-	Raise the corruption dial: the crops surge, veins creep, and a rare rotbloom sprouts.	
+checklist	M6	unlisted	-	Forge it with the iron into a blade, descend again, and the foe that took four hits falls in three.	
+checklist	M7	unlisted	-	*(guessed)*	
+checklist	C1	unlisted	-	A dangerous elite waits a few floors down, around minute 3.	
+checklist	C2	unlisted	-	Defeat loses the loot carried on that trip; gear and farm stay.	
+checklist	C3	unlisted	-	High corruption blights plots and draws raiders you must tap away.	
+checklist	C4	unlisted	-	Deeper floors hit harder, and the Grave Lord needs forged gear.	
+checklist	C5	unlisted	-	*(provisional)*	
+browser	HeadlessChrome/157.0.0.0
+scene	play	0	title
+scene	play	1	play
+measure	step-time	play	0.023	24.800	2012
+lane	play	stop	33.5	881
+uncaught	play	0
+screen	play	drawn
+shot	play	prototypes/gravesoil/evidence/play.png
+responds	changed	4

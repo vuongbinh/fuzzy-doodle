@@ -31,6 +31,8 @@ _GROUP_WORDS = {
 # Articles of the 2015 Code that define offences; others are general provisions.
 _OFFENCE_ARTICLES = (108, 425)
 _CHARGED = re.compile(r"truy\s+tố", re.IGNORECASE)
+# Words that charge several people without naming them.
+_SEVERAL = r"(?:các|những|cả|hai|ba|bốn|năm|sáu|\d+)\s+(?:bị\s+(?:cáo|can)|đồng\s+phạm)"
 # Java syntax: between a full stop and a word that starts with a capital letter.
 _SENTENCE_BREAK = r"(?U)(?<=\.)(?=\s+\p{Lu})"
 _PROVISION = re.compile(
@@ -148,7 +150,7 @@ def charges(judgments: DataFrame, people: DataFrame) -> DataFrame:
     """
     passages = _passages(judgments)
     cited = _cited(passages, "passage", "doc_name", "p")
-    # A judgment with one charge in all its passages charges every defendant with it.
+    # Whether all the passages of a judgment cite one and the same charge.
     whole = cited.groupBy("doc_name").agg(
         (
             (F.size(F.collect_set("article")) == 1)
@@ -157,17 +159,25 @@ def charges(judgments: DataFrame, people: DataFrame) -> DataFrame:
     )
     defendant = people.select(
         "doc_name",
+        "names",
         F.size("names").alias("people"),
         F.posexplode("names").alias("i", "name"),
-    ).select("doc_name", "people", (F.col("i") + 1).alias("number"), "name")
+    ).select("doc_name", "names", "people", (F.col("i") + 1).alias("number"), "name")
+
+    def mentions(name: Column) -> Column:
+        return F.col("flat").contains(_flat(name))
+
+    # A passage that names nobody but speaks of several charges all of them, if the
+    # judgment has only that one charge.
+    everyone = (
+        F.coalesce("shared", F.lit(False))
+        & F.col("flat").rlike(f"(?U){_SEVERAL}")
+        & ~F.exists("names", mentions)
+    )
     applicable = (
         defendant.join(whole, "doc_name", "left")
         .join(passages, "doc_name")
-        .where(
-            F.coalesce("shared", F.lit(False))
-            | (F.col("people") == 1)
-            | F.col("flat").contains(_flat(F.col("name")))
-        )
+        .where((F.col("people") == 1) | mentions(F.col("name")) | everyone)
     )
     keys = ("doc_name", "number")
     about = applicable.groupBy(*keys).agg(

@@ -117,6 +117,33 @@ def test_one_charge_covers_all_defendants_and_a_list_with_two_covers_none(spark)
     assert [(r.article, r.reason) for r in two] == [(None, "charge_ambiguous")] * 2
 
 
+@pytest.mark.parametrize("opening", ["bị cáo", "các bị cáo"])
+def test_a_charge_naming_only_some_defendants_does_not_cover_the_others(spark, opening):
+    indictment = (
+        f"Viện kiểm sát truy tố {opening} Trần Văn B về tội “Trộm cắp tài sản” theo "
+        "khoản 1 Điều 173 BLHS. Bị cáo Lê Văn C về tội “Tiêu thụ tài sản do người "
+        "khác phạm tội mà có” theo khoản 1 Điều 323."
+    )
+    ruling = (
+        "Xử phạt bị cáo Trần Văn B 12 tháng tù.\nXử phạt bị cáo Lê Văn C 24 tháng tù."
+    )
+    (rows,) = read(spark, [document(indictment, ruling=ruling)])
+    assert [(r.article, r.reason) for r in rows] == [
+        ("BLHS2015:173.1", None),
+        (None, "charge_ambiguous"),
+    ]
+
+
+@pytest.mark.parametrize("who", ["cả hai bị cáo", "02 bị cáo", "các bị can"])
+def test_a_charge_naming_nobody_covers_all_when_it_speaks_of_several(spark, who):
+    ruling = (
+        "Xử phạt bị cáo Trần Văn B 12 tháng tù.\nXử phạt bị cáo Lê Văn C 24 tháng tù."
+    )
+    indictment = f"truy tố {who} về tội trộm cắp tài sản theo khoản 1 Điều 173."
+    (rows,) = read(spark, [document(indictment, ruling=ruling)])
+    assert [r.article for r in rows] == ["BLHS2015:173.1"] * 2
+
+
 @pytest.mark.parametrize(
     "passage,reason",
     [

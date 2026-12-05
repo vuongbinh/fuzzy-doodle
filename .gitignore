@@ -6,5 +6,22 @@ dist/
 wheels/
 *.egg-info
 
-# Virtual environments
+# Virtual environments (.venv may be a symlink on noexec drives)
 .venv
+
+# Tool caches
+.pytest_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+
+# Local secrets
+.env
+.env.*
+
+# Local AI tool state (project skills under .claude/skills stay tracked)
+.omc/
+.superpowers/
+.claude/settings.local.json
+
+# Your practice notebooks stay on your machine
+problems/

@@ -22,6 +22,14 @@ def test_indented_html_is_flattened_except_in_pre(make_problem):
     assert "\n    keep\n" in text
 
 
+def test_dollar_signs_are_not_read_as_maths(make_problem):
+    problem = make_problem(content="<p>pay $5 or $6</p>", hints=["save $1 of $2"])
+    text = text_cell(problem, "Go")
+    assert "$" not in text
+    assert "pay &#36;5 or &#36;6" in text
+    assert "save &#36;1 of &#36;2" in text
+
+
 def test_notebook_shape(make_problem):
     nb = build_notebook(make_problem(), "Go")
     assert (nb["nbformat"], nb["nbformat_minor"]) == (4, 5)

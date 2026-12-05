@@ -55,7 +55,7 @@ def test_unencodable_text_is_one_sentence(monkeypatch, capsys, make_problem):
 @pytest.mark.parametrize("argv", [[], [URL, URL]])
 def test_wrong_argument_count_shows_usage(argv, capsys, tmp_path):
     assert cli.main(argv) != 0
-    assert capsys.readouterr().err == "Usage: leetcode <problem-url>\n"
+    assert capsys.readouterr().err == cli.HELP + "\n"
     assert not (tmp_path / "problems").exists()
 
 

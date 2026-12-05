@@ -26,7 +26,7 @@ Run these from the project folder. Notebooks are saved in `problems/`.
 Have a link? Use it:
 
 ```sh
-uv run leetcode https://leetcode.com/problems/two-sum/
+uv run leetcode 'https://leetcode.com/problems/two-sum/'
 ```
 
 Want a surprise? Pick a random free problem you do not have yet:
@@ -68,6 +68,7 @@ command again.
 ## Limits
 
 - Only free problems on leetcode.com.
+- Problems without Python starter code are not supported.
 - It relies on an undocumented LeetCode endpoint, which could change without notice.
 - Some examples cannot be turned into runnable code and appear as comments.
   Concurrency problems give you a threading outline to complete.

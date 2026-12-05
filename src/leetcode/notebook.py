@@ -19,6 +19,11 @@ def _flatten(html: str) -> str:
     return "\n".join(lines)
 
 
+def _no_maths(html: str) -> str:
+    """JupyterLab typesets text between dollar signs; the entity still shows one."""
+    return html.replace("$", "&#36;")
+
+
 def text_cell(problem: Problem, cheer: str) -> str:
     facts = [
         f"**{problem.difficulty}**",
@@ -29,10 +34,10 @@ def text_cell(problem: Problem, cheer: str) -> str:
         f"# {problem.number}. {problem.title}",
         " · ".join(filter(None, facts)),
         f"> {cheer}",
-        _flatten(problem.content),
+        _no_maths(_flatten(problem.content)),
     ]
     blocks += [
-        f"<details><summary>Hint {number}</summary>\n{_flatten(hint)}\n</details>"
+        f"<details><summary>Hint {number}</summary>\n{_no_maths(_flatten(hint))}\n</details>"
         for number, hint in enumerate(problem.hints, 1)
     ]
     return "\n\n".join(blocks)

@@ -15,7 +15,7 @@ Be a warm, encouraging practice partner. Keep it short.
 3. Tell them the problem title and notebook path exactly as printed, and cheer them on.
    If the command fails, relay its message and offer to widen the choices.
 
-If they give a LeetCode URL, run `uv run leetcode <url>` instead.
+If they give a LeetCode URL, run `uv run leetcode '<url>'` instead.
 
 Never name a problem or link the command did not print. Give no hints or solutions
 unless asked.

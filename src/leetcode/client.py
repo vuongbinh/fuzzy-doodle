@@ -96,6 +96,10 @@ def _post(query: str, variables: dict) -> dict:
     return body["data"]
 
 
+def _is_strings(value: object) -> bool:
+    return isinstance(value, list) and all(isinstance(item, str) for item in value)
+
+
 def fetch_problem(slug: str) -> Problem:
     data = _post(QUESTION_QUERY, {"slug": slug})
     try:
@@ -110,22 +114,36 @@ def fetch_problem(slug: str) -> Problem:
             raise NoPythonError(f"Problem '{slug}' has no Python version.")
         meta = json.loads(question["metaData"])
         content = question["content"]
-        if not isinstance(content, str) or not isinstance(meta, dict):
+        title = question["title"]
+        title_slug = question["titleSlug"]
+        difficulty = question["difficulty"]
+        category = question["categoryTitle"]
+        starter = snippets[lang]
+        topics = [tag["name"] for tag in question["topicTags"]]
+        topic_slugs = [tag["slug"] for tag in question["topicTags"]]
+        hints = question["hints"]
+        examples = question["exampleTestcaseList"]
+        texts = [content, title, title_slug, difficulty, category, starter]
+        if (
+            not isinstance(meta, dict)
+            or not _is_strings(texts)
+            or not all(map(_is_strings, [topics, topic_slugs, hints, examples]))
+        ):
             raise LeetCodeError(UNEXPECTED)
         return Problem(
             number=int(question["questionFrontendId"]),
-            slug=question["titleSlug"],
-            title=question["title"],
-            difficulty=question["difficulty"],
-            topics=[tag["name"] for tag in question["topicTags"]],
-            topic_slugs=[tag["slug"] for tag in question["topicTags"]],
+            slug=title_slug,
+            title=title,
+            difficulty=difficulty,
+            topics=topics,
+            topic_slugs=topic_slugs,
             content=content,
-            hints=list(question["hints"]),
-            examples=list(question["exampleTestcaseList"]),
+            hints=hints,
+            examples=examples,
             meta=meta,
             lang=lang,
-            starter=snippets[lang],
-            category=question["categoryTitle"],
+            starter=starter,
+            category=category,
         )
     except (KeyError, TypeError, ValueError) as error:
         raise LeetCodeError(UNEXPECTED) from error

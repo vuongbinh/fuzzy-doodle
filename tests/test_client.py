@@ -60,6 +60,19 @@ def test_fetch_problem(monkeypatch):
     ({**QUESTION, "codeSnippets": [{"langSlug": "mysql", "code": ""}]},
      client.NoPythonError, "Python"),
     ({"title": "x"}, client.LeetCodeError, "unexpected"),
+    *[({**QUESTION, **change}, client.LeetCodeError, "unexpected") for change in (
+        {"title": None},
+        {"titleSlug": None},
+        {"difficulty": None},
+        {"categoryTitle": None},
+        {"codeSnippets": [{"langSlug": "python3", "code": None}]},
+        {"topicTags": [{"name": None, "slug": "array"}]},
+        {"topicTags": [{"name": "Array", "slug": None}]},
+        {"hints": [None]},
+        {"hints": "abc"},
+        {"exampleTestcaseList": [1]},
+        {"exampleTestcaseList": "abc"},
+    )],
 ])
 def test_fetch_problem_failures(monkeypatch, question, error, text):
     answer(monkeypatch, question)

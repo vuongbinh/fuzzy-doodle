@@ -50,7 +50,7 @@ def main(argv: list[str] | None = None) -> int:
     if argv[:1] == ["pick"]:
         choices = _pick_choices(argv[1:])
     elif len(argv) != 1:
-        print("Usage: leetcode <problem-url>", file=sys.stderr)
+        print(HELP, file=sys.stderr)
         return 2
     cheer = random.choice(CHEERS)
     try:

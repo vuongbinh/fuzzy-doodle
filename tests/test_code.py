@@ -125,3 +125,38 @@ def test_unsafe_remote_data_becomes_comments(make_problem, name, param, line):
               "return": {"type": "integer"}})
     assert f"# {line}" in scratch_cell(p)
     assert run(p) == ""
+
+
+@pytest.mark.parametrize(
+    "init, method, build",
+    [
+        (("def __init__(self, val = 0, neighbors = None):\n"
+         "        self.val = val\n"
+         "        self.neighbors = neighbors if neighbors is not None else []"),
+         "cloneGraph(self, node: Optional['Node']) -> Optional['Node']",
+         "Node(7)"),
+        (("def __init__(self, x: int, next: 'Node' = None, random: 'Node' = None):\n"
+         "        self.val = int(x)\n"
+         "        self.next = next\n"
+         "        self.random = random"),
+         "copyRandomList(self, head: 'Optional[Node]') -> 'Optional[Node]'",
+         "Node(7)"),
+    ],
+)
+def test_helper_class_in_a_string_becomes_code(make_problem, init, method, build):
+    p = make_problem(
+        starter=f'"""\n# Definition for a Node.\nclass Node:\n    {init}\n"""\n\n'
+                "from typing import Optional\n"
+                f"class Solution:\n    def {method}:\n        ",
+        examples=["[[1]]"], meta={"manual": True})
+    scope = {"__name__": "__main__"}
+    exec(compile(solution_cell(p), "solution", "exec"), scope)  # noqa: S102
+    assert eval(build, scope).val == 7
+    assert run(p) == ""
+
+
+def test_other_strings_and_commented_interfaces_are_kept(make_problem):
+    interface = ('"""\nThis is the interface.\nYou should not implement it.\n"""\n'
+                 "#class NestedInteger:\n#    def getList(self):\n")
+    p = make_problem(starter=interface + "class Solution:\n    def f(self):\n        ")
+    assert interface in solution_cell(p)

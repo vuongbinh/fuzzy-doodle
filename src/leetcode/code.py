@@ -41,6 +41,17 @@ def _uncomment_definitions(lines: list[str]) -> list[str]:
     return result
 
 
+def _unquote_definitions(lines: list[str]) -> list[str]:
+    """Drop the quotes around a helper class that the starter keeps in a string."""
+    quotes = [i for i, line in enumerate(lines) if line.rstrip() == '"""']
+    drop = set()
+    for opening, closing in zip(quotes[::2], quotes[1::2]):
+        block = "\n".join(lines[opening + 1:closing])
+        if re.match(r"\s*# Definition.*\nclass (ListNode|TreeNode|Node):", block):
+            drop |= {opening, closing}
+    return [line for i, line in enumerate(lines) if i not in drop]
+
+
 def _fill_empty_defs(lines: list[str]) -> list[str]:
     def indent(line: str) -> int:
         return len(line) - len(line.lstrip())
@@ -71,7 +82,8 @@ def solution_cell(problem: Problem) -> str:
     used = [n for n in TYPING_NAMES if re.search(rf"\b{n}\b", problem.starter)]
     if used:
         header.append(f"from typing import {', '.join(used)}")
-    body = _fill_empty_defs(_uncomment_definitions(_lines(problem.starter)))
+    lines = _unquote_definitions(_lines(problem.starter))
+    body = _fill_empty_defs(_uncomment_definitions(lines))
     return "\n".join([*header, "", *body])
 
 

@@ -10,7 +10,7 @@ QUESTION = {
     "questionFrontendId": "1", "titleSlug": "two-sum", "title": "Two Sum",
     "difficulty": "Easy", "categoryTitle": "Algorithms", "isPaidOnly": False,
     "content": "<p>Given nums</p>", "hints": ["Try a map"],
-    "topicTags": [{"name": "Array"}],
+    "topicTags": [{"name": "Array", "slug": "array"}],
     "exampleTestcaseList": ["[2,7,11,15]\n9"],
     "metaData": json.dumps({"name": "twoSum", "params": []}),
     "codeSnippets": [{"langSlug": "java", "code": "x"},
@@ -48,6 +48,7 @@ def test_fetch_problem(monkeypatch):
     answer(monkeypatch, QUESTION)
     p = client.fetch_problem("two-sum")
     assert (p.number, p.title, p.lang, p.topics) == (1, "Two Sum", "python3", ["Array"])
+    assert p.topic_slugs == ["array"]
     assert p.meta["name"] == "twoSum"
     assert p.url == "https://leetcode.com/problems/two-sum/"
 

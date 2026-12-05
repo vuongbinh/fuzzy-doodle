@@ -16,7 +16,7 @@ UNEXPECTED = "LeetCode sent an unexpected response; its API may have changed."
 QUESTION_QUERY = """
 query q($slug: String!) { question(titleSlug: $slug) {
   questionFrontendId titleSlug title difficulty categoryTitle isPaidOnly content
-  hints exampleTestcaseList metaData topicTags { name } codeSnippets { langSlug code } } }
+  hints exampleTestcaseList metaData topicTags { name slug } codeSnippets { langSlug code } } }
 """
 
 LIST_QUERY = """
@@ -41,6 +41,7 @@ class Problem:
     title: str
     difficulty: str
     topics: list[str]
+    topic_slugs: list[str]
     content: str
     hints: list[str]
     examples: list[str]
@@ -117,6 +118,7 @@ def fetch_problem(slug: str) -> Problem:
             title=question["title"],
             difficulty=question["difficulty"],
             topics=[tag["name"] for tag in question["topicTags"]],
+            topic_slugs=[tag["slug"] for tag in question["topicTags"]],
             content=content,
             hints=list(question["hints"]),
             examples=list(question["exampleTestcaseList"]),

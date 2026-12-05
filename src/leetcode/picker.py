@@ -14,6 +14,7 @@ from leetcode.client import (
 
 CATEGORIES = ("algorithms", "pandas", "concurrency")
 PAGE_SIZE = 100  # the limit in client.LIST_QUERY
+NOTHING_NEW = "Nothing new matches those choices. Try widening them."
 
 
 def existing_slugs(root: Path) -> set[str]:
@@ -49,7 +50,11 @@ def pick(
         rng.shuffle(slugs)
         for slug in slugs:
             try:
-                return fetch_problem(slug)
+                problem = fetch_problem(slug)
             except NoPythonError:
                 continue
-    raise LeetCodeError("Nothing new matches those choices. Try widening them.")
+            # LeetCode ignores a topic it does not know, so check the answer.
+            if topic is not None and topic.lower() not in problem.topic_slugs:
+                raise LeetCodeError(NOTHING_NEW)
+            return problem
+    raise LeetCodeError(NOTHING_NEW)

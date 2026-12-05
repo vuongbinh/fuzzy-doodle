@@ -42,6 +42,24 @@ def test_nothing_left(listing):
         picker.pick(None, None, None, {"done", "fresh"})
 
 
+@pytest.mark.parametrize("topic", ["arrays", "dp", ""])
+def test_ignored_topic_fails_after_one_fetch(listing, monkeypatch, make_problem, topic):
+    fetched = []
+
+    def fetch(slug):
+        fetched.append(slug)
+        return make_problem(slug=slug)
+
+    monkeypatch.setattr(picker, "fetch_problem", fetch)
+    with pytest.raises(LeetCodeError, match="Nothing new"):
+        picker.pick(None, None, topic, set())
+    assert len(fetched) == 1
+
+
+def test_mixed_case_topic_is_accepted(listing):
+    assert picker.pick(None, None, "Hash-Table", {"done"}).slug == "fresh"
+
+
 def test_existing_slugs(tmp_path):
     assert picker.existing_slugs(tmp_path) == set()
     (tmp_path / "problems").mkdir()

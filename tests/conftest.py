@@ -14,7 +14,8 @@ def make_problem():
     def make(**overrides):
         fields = {
             "number": 1, "slug": "two-sum", "title": "Two Sum", "difficulty": "Easy",
-            "topics": ["Array", "Hash Table"], "content": "<p>Given nums</p>",
+            "topics": ["Array", "Hash Table"],
+            "topic_slugs": ["array", "hash-table"], "content": "<p>Given nums</p>",
             "hints": ["Try a map"], "examples": ["[2,7,11,15]\n9"],
             "meta": {"name": "twoSum",
                      "params": [{"name": "nums", "type": "integer[]"},

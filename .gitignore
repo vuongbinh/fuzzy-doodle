@@ -23,5 +23,3 @@ wheels/
 .superpowers/
 .claude/settings.local.json
 
-# Your practice notebooks stay on your machine
-problems/

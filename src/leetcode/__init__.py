@@ -1,2 +1,3 @@
-def main() -> None:
-    print("Hello from leetcode!")
+from leetcode.cli import main
+
+__all__ = ["main"]

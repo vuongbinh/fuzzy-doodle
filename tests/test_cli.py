@@ -57,3 +57,53 @@ def test_wrong_argument_count_shows_usage(argv, capsys, tmp_path):
     assert cli.main(argv) != 0
     assert capsys.readouterr().err == "Usage: leetcode <problem-url>\n"
     assert not (tmp_path / "problems").exists()
+
+
+def test_pick_passes_choices_and_skips_existing(monkeypatch, make_problem):
+    seen = []
+
+    def fake_pick(difficulty, category, topic, skip_slugs):
+        seen.append((difficulty, category, topic, skip_slugs))
+        return make_problem()
+
+    monkeypatch.setattr(cli, "pick", fake_pick)
+    assert cli.main(["pick", "--difficulty", "easy", "--topic", "array"]) == 0
+    assert cli.main(["pick"]) == 0
+    assert seen == [("easy", None, "array", set()), (None, None, None, {"two-sum"})]
+
+
+def test_pick_rejects_unknown_category():
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main(["pick", "--category", "shell"])
+    assert exit_info.value.code != 0
+
+
+def test_bad_pick_option_is_one_line(capsys, tmp_path):
+    with pytest.raises(SystemExit):
+        cli.main(["pick", "--difficulty", "extreme"])
+    assert capsys.readouterr().err.count("\n") == 1
+    assert not (tmp_path / "problems").exists()
+
+
+def test_pick_failure_is_one_sentence_and_writes_nothing(monkeypatch, capsys, tmp_path):
+    def fail(*choices):
+        raise LeetCodeError("Nothing new matches those choices. Try widening them.")
+
+    monkeypatch.setattr(cli, "pick", fail)
+    assert cli.main(["pick"]) == 1
+    assert capsys.readouterr().err == "Nothing new matches those choices. Try widening them.\n"
+    assert not (tmp_path / "problems").exists()
+
+
+def test_help_shows_both_forms(capsys):
+    assert cli.main(["--help"]) == 0
+    out = capsys.readouterr().out
+    assert "leetcode <problem-url>" in out and "leetcode pick" in out
+
+
+def test_pick_help_lists_options(capsys):
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main(["pick", "--help"])
+    assert exit_info.value.code == 0
+    out = capsys.readouterr().out
+    assert all(option in out for option in ("--difficulty", "--category", "--topic"))

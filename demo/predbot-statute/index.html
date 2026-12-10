@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="PredBot đọc tình tiết vụ việc hoặc bản án và dự đoán loại hình phạt, mức án theo Bộ luật Hình sự Việt Nam.">
+<title>PredBot, dự đoán hình phạt theo Bộ luật Hình sự</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+Display:wght@400&family=Geist:wght@400;500&family=Geist+Mono:wght@400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="statute.css">
+</head>
+<body>
+<header class="bar">
+  <a class="wordmark" href="./">PredBot</a>
+  <p class="bar__scope" data-i18n="scope">Bộ luật Hình sự 2015, sửa đổi, bổ sung năm 2017</p>
+  <div class="lang" role="group" aria-label="Ngôn ngữ" data-i18n-label="langLabel">
+    <button type="button" data-lang="vi" aria-pressed="true" lang="vi">Tiếng Việt</button>
+    <button type="button" data-lang="en" aria-pressed="false" lang="en">English</button>
+  </div>
+  <button class="btn btn--secondary" type="button" id="reset" data-i18n="reset">Vụ việc mới</button>
+</header>
+
+<main class="record" id="record">
+  <section class="opening" id="opening" aria-labelledby="opening-title">
+    <h1 id="opening-title" data-i18n="title">Nêu tình tiết. PredBot tìm điều luật.</h1>
+    <p class="lead" data-i18n="lead">Mô tả hành vi (trộm cắp, ma túy, giao thông đường bộ, đánh bạc) hoặc dán nội dung bản án sơ thẩm. Mô hình PhoBERT + LightGBM dự đoán loại hình phạt, mức án và đối chiếu khung điều khoản.</p>
+    <div class="starters">
+      <p class="label" data-i18n="samples">Hoặc mở một vụ việc mẫu</p>
+      <ul id="starters">
+        <li><button class="sample" type="button" data-i18n="s1">Trộm xe máy trị giá 60 triệu đồng, phạm tội lần đầu, thành khẩn khai báo và đã trả lại tài sản, đang tại ngoại</button></li>
+        <li><button class="sample" type="button" data-i18n="s2">Bị bắt quả tang tàng trữ trái phép 12 gam heroin để sử dụng, đang bị tạm giam</button></li>
+        <li><button class="sample" type="button" data-i18n="s3">Uống rượu say lái xe ô tô gây tai nạn làm chết 1 người rồi bỏ chạy khỏi hiện trường</button></li>
+        <li><button class="sample" type="button" data-i18n="s4">Đánh bạc bằng hình thức xóc đĩa với tổng số tiền trên chiếu bạc 65 triệu đồng, thành khẩn khai báo, đang tại ngoại</button></li>
+      </ul>
+    </div>
+  </section>
+
+  <p class="cases__trimmed" id="trimmed-note" data-i18n="trimmed" hidden>Đã ẩn các vụ việc cũ hơn</p>
+  <ol class="cases" id="cases" aria-live="polite"></ol>
+</main>
+
+<form class="composer" id="composer">
+  <div class="composer__inner">
+    <label class="label" for="facts" data-i18n="factsLabel">Tình tiết vụ việc</label>
+    <div class="composer__row">
+      <textarea id="facts" name="facts" rows="2" maxlength="12000" placeholder="Ví dụ: Bị bắt quả tang tàng trữ 12 gam heroin, đang bị tạm giam" data-i18n-placeholder="placeholder" required></textarea>
+      <button class="btn btn--primary" type="submit" data-i18n="submit">Dự đoán</button>
+    </div>
+    <div class="composer__foot">
+      <p class="composer__note" data-i18n="note">Dự đoán từ mô hình học máy (PhoBERT v2 + LightGBM, 8 điều luật thuộc 4 nhóm tội), không phải tư vấn pháp lý. Hãy đối chiếu văn bản chính thức; Tòa án là cơ quan quyết định.</p>
+      <span class="composer__count" id="char-count" hidden></span>
+    </div>
+  </div>
+  <noscript><p class="composer__note">Trang cần JavaScript để chạy phần dự đoán.</p></noscript>
+</form>
+
+<script src="statute.js"></script>
+</body>
+</html>

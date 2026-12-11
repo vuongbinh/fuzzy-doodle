@@ -143,8 +143,9 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8000)
     ap.add_argument(
-        "--model",
-        default=os.environ.get("PREDBOT_MODEL_DIR", os.path.expanduser("~/data/ban-an-model-v2")),
+        "--model", "--data", dest="model",
+        default=os.environ.get("PREDBOT_MODEL_DIR") or os.environ.get("PREDBOT_DATA_DIR") or os.path.expanduser("~/data/ban-an-model-v2"),
+        help="Path to ban-an-model-v2 directory (or parent data directory containing it)",
     )
     args = ap.parse_args(argv)
 

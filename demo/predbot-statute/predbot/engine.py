@@ -5,6 +5,7 @@ from dataclasses import dataclass
 import gc
 import json
 import os
+import shutil
 import sys
 import threading
 
@@ -16,8 +17,24 @@ if ROOT not in sys.path:
 DEFAULT_MODEL_DIR = os.path.expanduser("~/data/ban-an-model-v2")
 DEFAULT_JDK_DIR = os.path.expanduser("~/data/ban-an/jdk/jdk-17.0.21.1+2")
 
-if "JAVA_HOME" not in os.environ and os.path.isdir(DEFAULT_JDK_DIR):
-    os.environ["JAVA_HOME"] = DEFAULT_JDK_DIR
+
+def _detect_java_home() -> str | None:
+    if os.path.isdir(DEFAULT_JDK_DIR):
+        return DEFAULT_JDK_DIR
+    java_bin = shutil.which("java")
+    if java_bin:
+        real = os.path.realpath(java_bin)
+        # .../bin/java -> ...
+        cand = os.path.dirname(os.path.dirname(real))
+        if os.path.isdir(cand):
+            return cand
+    return None
+
+
+if "JAVA_HOME" not in os.environ:
+    detected_java = _detect_java_home()
+    if detected_java:
+        os.environ["JAVA_HOME"] = detected_java
 os.environ.setdefault("_JAVA_OPTIONS", "-Xmx512m")
 
 import lightgbm as lgb  # noqa: E402
@@ -114,8 +131,17 @@ def _init_vncorenlp(vnc_dir: str):
         os.chdir(cwd)
 
 
+def resolve_model_dir(path: str) -> str:
+    """Accept either the ban-an-model-v2 folder itself or a parent data folder containing it."""
+    abs_dir = os.path.abspath(os.path.expanduser(path))
+    nested = os.path.join(abs_dir, "ban-an-model-v2")
+    if not os.path.isdir(os.path.join(abs_dir, "phobert")) and os.path.isdir(os.path.join(nested, "phobert")):
+        return nested
+    return abs_dir
+
+
 def _load_backend(model_dir: str) -> dict[str, object]:
-    abs_dir = os.path.abspath(os.path.expanduser(model_dir))
+    abs_dir = resolve_model_dir(model_dir)
     with _CACHE_LOCK:
         if abs_dir in _BACKEND_CACHE:
             return _BACKEND_CACHE[abs_dir]

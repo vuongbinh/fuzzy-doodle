@@ -18,13 +18,15 @@ Accepts both **short plain-language case descriptions** (Vietnamese or English) 
 Requires the local packaged model directory (`~/data/ban-an-model-v2`), Java 17 (`JAVA_HOME`), and the Python environment containing `torch`, `transformers`, `lightgbm`, `py_vncorenlp`, `pandas`, and `numpy`:
 
 ```bash
-./run.sh --host 127.0.0.1 --port 8000
+bash run.sh --data /path/to/ban-an-model-v2 --host 127.0.0.1 --port 8000
 ```
 
+`--data` (or `--model`) accepts either the `ban-an-model-v2` folder directly or a parent data folder containing `ban-an-model-v2/`.
+
 Environment overrides:
-- `PREDBOT_MODEL_DIR` — path to `ban-an-model-v2` (default: `~/data/ban-an-model-v2`)
-- `PREDBOT_PYTHON` — Python interpreter (default: `~/data/ban-an/venv/bin/python`)
-- `JAVA_HOME` — Java 17 installation for VnCoreNLP (default: `~/data/ban-an/jdk/jdk-17.0.21.1+2`)
+- `PREDBOT_MODEL_DIR` / `PREDBOT_DATA_DIR` — path to `ban-an-model-v2` (default: `~/data/ban-an-model-v2`)
+- `PREDBOT_PYTHON` — Python interpreter (auto-detects `~/data/ban-an/venv/bin/python`, else `python3`)
+- `JAVA_HOME` — Java 17 installation for VnCoreNLP (auto-detects system `java` if unset)
 
 Then open `http://127.0.0.1:8000/`.
 

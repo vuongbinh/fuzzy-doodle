@@ -1,6 +1,6 @@
 # Design: multi-team agentic delivery platform
 
-Date: 2026-12-14 · Status: approved 2026-12-14, amended the same day to add A2A (awaiting approval of the amendment) · Background: `../reports/Agentic framework for team collaboration.md`
+Date: 2026-12-14 · Status: approved 2026-12-14, amended and approved the same day to add A2A · Background: `../reports/Agentic framework for team collaboration.md`
 
 Lines marked **(proposed)** are calls made for you. Change any of them.
 

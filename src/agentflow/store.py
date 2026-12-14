@@ -1,0 +1,106 @@
+"""Postgres state: received deliveries, workflows and the run ledger."""
+
+from dataclasses import asdict, dataclass, fields
+from pathlib import Path
+from typing import Literal
+
+import psycopg
+from psycopg import sql
+from psycopg.rows import class_row
+
+Status = Literal["running", "needs_info", "waiting_g1", "approved", "rejected", "blocked", "paused"]
+
+_UPDATABLE = {"status", "attempt", "repo", "pr_number", "ticket_hash"}
+
+
+@dataclass(frozen=True)
+class RunRecord:
+    team: str
+    ticket: str
+    stage: str
+    model: str
+    input_tokens: int
+    output_tokens: int
+    cost_usd: float | None  # None: cost unknown (remote agent)
+    result: Literal["ok", "error", "budget", "invalid"]
+
+
+@dataclass(frozen=True)
+class Workflow:
+    workflow_id: str
+    team: str
+    ticket: str
+    status: Status
+    attempt: int
+    repo: str | None
+    pr_number: int | None
+    ticket_hash: str | None
+
+
+def _columns(cls) -> sql.Composed:
+    return sql.SQL(", ").join(sql.Identifier(f.name) for f in fields(cls))
+
+
+class Store:
+    def __init__(self, dsn: str):
+        self.dsn = dsn
+
+    def _connect(self):
+        return psycopg.connect(self.dsn)
+
+    def init(self) -> None:
+        with self._connect() as conn:
+            conn.execute((Path(__file__).parent / "schema.sql").read_text())
+
+    def _insert_once(self, query: str, params: tuple) -> bool:
+        with self._connect() as conn:
+            return conn.execute(query, params).rowcount == 1
+
+    def claim_delivery(self, source: str, delivery_id: str) -> bool:
+        return self._insert_once(
+            "INSERT INTO deliveries (source, delivery_id) VALUES (%s, %s) ON CONFLICT DO NOTHING",
+            (source, delivery_id),
+        )
+
+    def create_workflow(self, workflow_id: str, team: str, ticket: str) -> bool:
+        return self._insert_once(
+            "INSERT INTO workflows (workflow_id, team, ticket) VALUES (%s, %s, %s) ON CONFLICT DO NOTHING",
+            (workflow_id, team, ticket),
+        )
+
+    def update_workflow(self, workflow_id: str, **changes) -> None:
+        if not changes or not set(changes) <= _UPDATABLE:
+            raise ValueError(f"cannot update {sorted(changes)}")
+        assignments = sql.SQL(", ").join(
+            sql.SQL("{} = %s").format(sql.Identifier(name)) for name in changes
+        )
+        query = sql.SQL("UPDATE workflows SET {} WHERE workflow_id = %s").format(assignments)
+        with self._connect() as conn:
+            conn.execute(query, (*changes.values(), workflow_id))
+
+    def _workflows(self, where: str, params: tuple) -> list[Workflow]:
+        query = sql.SQL("SELECT {} FROM workflows WHERE " + where).format(_columns(Workflow))
+        with self._connect() as conn, conn.cursor(row_factory=class_row(Workflow)) as cur:
+            return cur.execute(query, params).fetchall()
+
+    def get_workflow(self, workflow_id: str) -> Workflow | None:
+        return next(iter(self._workflows("workflow_id = %s", (workflow_id,))), None)
+
+    def find_by_pr(self, repo: str, pr_number: int) -> Workflow | None:
+        return next(iter(self._workflows("repo = %s AND pr_number = %s", (repo, pr_number))), None)
+
+    def waiting(self) -> list[Workflow]:
+        return self._workflows("status = 'waiting_g1' ORDER BY workflow_id", ())
+
+    def record_run(self, record: RunRecord) -> None:
+        values = asdict(record)
+        query = sql.SQL("INSERT INTO runs ({}) VALUES ({})").format(
+            _columns(RunRecord), sql.SQL(", ").join(sql.Placeholder() * len(values))
+        )
+        with self._connect() as conn:
+            conn.execute(query, tuple(values.values()))
+
+    def runs(self, team: str) -> list[RunRecord]:
+        query = sql.SQL("SELECT {} FROM runs WHERE team = %s ORDER BY id").format(_columns(RunRecord))
+        with self._connect() as conn, conn.cursor(row_factory=class_row(RunRecord)) as cur:
+            return cur.execute(query, (team,)).fetchall()

@@ -1,0 +1,4 @@
+ticket: {key: QA-101, summary: "Fix tests", description: "", labels: []}
+expect_questions: true
+must_mention: []
+min_criteria: 0

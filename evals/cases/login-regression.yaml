@@ -1,0 +1,10 @@
+ticket:
+  key: QA-102
+  summary: Add a regression test for account lockout
+  description: >
+    After five wrong passwords the account is locked for 15 minutes and the login page says so.
+    Cover this in the Playwright suite.
+  labels: []
+expect_questions: false
+must_mention: [lock]
+min_criteria: 1

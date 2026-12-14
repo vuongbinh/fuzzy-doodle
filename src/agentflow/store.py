@@ -1,5 +1,6 @@
 """Postgres state: received deliveries, workflows and the run ledger."""
 
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 from typing import Literal
@@ -104,3 +105,19 @@ class Store:
         query = sql.SQL("SELECT {} FROM runs WHERE team = %s ORDER BY id").format(_columns(RunRecord))
         with self._connect() as conn, conn.cursor(row_factory=class_row(RunRecord)) as cur:
             return cur.execute(query, (team,)).fetchall()
+
+    def restart_workflow(self, workflow_id: str) -> int | None:
+        """Atomically claim a stopped workflow for a new attempt. Returns the attempt number."""
+        query = ("UPDATE workflows SET attempt = attempt + 1, status = 'running', pr_number = NULL, "
+                 "ticket_hash = NULL WHERE workflow_id = %s AND status IN ('needs_info', 'paused') "
+                 "RETURNING attempt")
+        with self._connect() as conn:
+            row = conn.execute(query, (workflow_id,)).fetchone()
+        return row[0] if row else None
+
+    @contextmanager
+    def lock(self, workflow_id: str):
+        """One process at a time per workflow: webhook and sweeper may both try to resume."""
+        with self._connect() as conn:
+            conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (workflow_id,))
+            yield

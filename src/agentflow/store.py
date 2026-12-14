@@ -121,3 +121,14 @@ class Store:
         with self._connect() as conn:
             conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (workflow_id,))
             yield
+
+    def save_a2a_task(self, task_id: str, workflow_id: str | None, caller: str,
+                      rejection: str | None = None) -> None:
+        with self._connect() as conn:
+            conn.execute("INSERT INTO a2a_tasks VALUES (%s, %s, %s, %s) ON CONFLICT DO NOTHING",
+                         (task_id, workflow_id, caller, rejection))
+
+    def get_a2a_task(self, task_id: str) -> tuple[str | None, str, str | None] | None:
+        with self._connect() as conn:
+            return conn.execute("SELECT workflow_id, caller, rejection FROM a2a_tasks "
+                                "WHERE task_id = %s", (task_id,)).fetchone()

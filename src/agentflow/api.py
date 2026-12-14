@@ -8,6 +8,7 @@ from collections.abc import Callable
 
 from fastapi import BackgroundTasks, FastAPI, Request, Response
 
+from agentflow.a2a_server import mount_a2a
 from agentflow.runner import Deps, NotAdmitted, Runner, admit
 
 log = logging.getLogger(__name__)
@@ -70,4 +71,5 @@ def create_app(deps: Deps, runner: Runner, jira_secret: str, github_secret: str,
             pass
         return Response(status_code=202)
 
+    mount_a2a(app, deps, runner, platform_enabled, public_url)
     return app

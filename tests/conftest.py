@@ -24,7 +24,7 @@ def store(database_url):
     s = Store(database_url)
     s.init()
     with psycopg.connect(database_url) as conn:
-        conn.execute("TRUNCATE deliveries, workflows, runs")
+        conn.execute("TRUNCATE deliveries, workflows, runs, a2a_tasks")
         for table in ("checkpoints", "checkpoint_blobs", "checkpoint_writes"):
             if conn.execute("SELECT to_regclass(%s)", (table,)).fetchone()[0]:
                 conn.execute(f"TRUNCATE {table}")

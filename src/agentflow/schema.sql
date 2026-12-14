@@ -26,3 +26,9 @@ CREATE TABLE IF NOT EXISTS runs (
     result text NOT NULL,
     at timestamptz NOT NULL DEFAULT now()
 );
+CREATE TABLE IF NOT EXISTS a2a_tasks (
+    task_id text PRIMARY KEY,
+    workflow_id text,
+    caller text NOT NULL,
+    rejection text
+);

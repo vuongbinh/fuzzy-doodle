@@ -1,0 +1,12 @@
+# Replace repo, logins and model names with real values before deploying.
+name: qa
+profile: automation-qa
+repo: example-org/qa-automation
+base_branch: main
+jira_project: QA
+approver: qa-lead-login
+deputy: qa-deputy-login
+models:
+  spec: spec-model
+  testplan: testplan-model
+gateway_key_env: QA_GATEWAY_KEY

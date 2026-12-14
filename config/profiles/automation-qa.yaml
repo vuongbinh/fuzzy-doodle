@@ -1,0 +1,8 @@
+name: automation-qa
+stages: [spec, testplan]
+trigger_label: agentflow
+spec_instructions: >
+  You specify automated-testing work. Acceptance criteria describe behaviour that an
+  automated test can check. Name the suite (Playwright or Selenium) each task belongs to.
+testplan_instructions: >
+  Write test cases for automation: concrete steps and one observable expected result each.

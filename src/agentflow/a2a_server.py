@@ -75,6 +75,7 @@ class _Intake(AgentExecutor):
             task.status.CopyFrom(_status("rejected", reason))
             await event_queue.enqueue_event(task)
             return
+        self.deps.store.reserve_workflow(f"{team_name}:{key}", team_name, key)
         self.deps.store.save_a2a_task(task.id, f"{team_name}:{key}", caller)
         task.status.CopyFrom(_status("working", "Accepted."))
         await event_queue.enqueue_event(task)

@@ -124,3 +124,41 @@ def test_relabel_restarts_a_run_cut_off_by_a_process_restart(world):
     world.store.create_workflow("qa:QA-1", "qa", "QA-1")  # left at 'running'; nobody holds the lock
     world.started()
     assert world.status() == "waiting_g1" and world.workflow().attempt == 2
+
+
+def test_jira_failure_after_the_pr_opens_still_allows_approval(world):
+    real = world.jira.comment
+
+    def flaky(key, body, marker):
+        if marker.startswith("g1-"):
+            raise RuntimeError("jira 503")
+        real(key, body, marker)
+
+    world.jira.comment = flaky
+    world.started()
+    assert world.status() == "waiting_g1"
+    world.github.merge(1, by="qa-lead")
+    world.runner.resume_pr("o/r", 1)
+    assert world.status() == "approved"
+
+
+@pytest.mark.parametrize("outcome", ["blocked", "rejected"])
+def test_relabel_restarts_a_gate_that_did_not_pass(world, outcome):
+    world.started()
+    if outcome == "blocked":
+        world.github.merge(1, by="product-owner")
+    else:
+        world.github.close(1)
+    world.runner.resume_pr("o/r", 1)
+    assert world.status() == outcome and outcome in world.jira.comments[-1]
+    world.started()
+    assert world.status() == "waiting_g1" and world.workflow().attempt == 2
+
+
+@pytest.mark.parametrize("description", ["", "Fix it please"])
+def test_thin_ticket_never_reaches_the_model(world, description):
+    world.jira.edit(description=description)
+    world.gateway.raises = AssertionError("model must not be called")
+    world.started()
+    assert world.status() == "needs_info" and world.github.prs == 0
+    assert "description" in world.jira.comments[0]

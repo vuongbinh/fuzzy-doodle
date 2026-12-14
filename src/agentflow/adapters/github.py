@@ -60,11 +60,13 @@ class GitHub:
         branch = f"agentflow/{ticket}"
         head = f"{repo.split('/')[0]}:{branch}"
         existing = self._request("GET", f"{repo}/pulls", params={"head": head, "state": "open"})
-        if existing:
-            return existing[0]["number"]
-        self._reset_branch(repo, branch, base)
+        if not existing:
+            self._reset_branch(repo, branch, base)
+        # An open PR still gets the new files: a redone spec must not leave the old one to be merged.
         for path, content in files.items():
             self._write_file(repo, branch, path, content, f"{ticket}: add {path.rsplit('/', 1)[1]}")
+        if existing:
+            return existing[0]["number"]
         pull = self._request("POST", f"{repo}/pulls",
                              json={"title": title, "head": branch, "base": base, "body": body})
         return pull["number"]

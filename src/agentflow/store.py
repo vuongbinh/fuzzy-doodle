@@ -112,7 +112,7 @@ class Store:
         Call only while holding lock(): a run holds it throughout, so 'running' means it died.
         """
         query = ("UPDATE workflows SET attempt = attempt + 1, status = 'running', pr_number = NULL, "
-                 "ticket_hash = NULL WHERE workflow_id = %s AND status IN ('needs_info', 'paused', 'running') "
+                 "ticket_hash = NULL WHERE workflow_id = %s AND status IN ('needs_info', 'paused', 'running', 'blocked', 'rejected') "
                  "RETURNING attempt")
         with self._connect() as conn:
             row = conn.execute(query, (workflow_id,)).fetchone()
@@ -124,6 +124,25 @@ class Store:
         with self._connect() as conn:
             conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (workflow_id,))
             yield
+
+    def reserve_workflow(self, workflow_id: str, team: str, ticket: str) -> None:
+        """Put accepted work on record before its run starts, so a restart cannot lose it."""
+        with self._connect() as conn:
+            conn.execute("INSERT INTO workflows (workflow_id, team, ticket, status, attempt) "
+                         "VALUES (%s, %s, %s, 'running', 0) ON CONFLICT DO NOTHING",
+                         (workflow_id, team, ticket))
+
+    def running(self) -> list[str]:
+        with self._connect() as conn:
+            rows = conn.execute("SELECT workflow_id FROM workflows WHERE status = 'running'")
+            return [r[0] for r in rows.fetchall()]
+
+    @contextmanager
+    def try_lock(self, workflow_id: str):
+        """Yield True if nobody else holds the workflow's lock."""
+        with self._connect() as conn:
+            yield conn.execute("SELECT pg_try_advisory_xact_lock(hashtext(%s))",
+                               (workflow_id,)).fetchone()[0]
 
     def save_a2a_task(self, task_id: str, workflow_id: str | None, caller: str,
                       rejection: str | None = None) -> None:

@@ -67,6 +67,10 @@ class A2AClient:
             result = parse_output(text, schema)
             outcome = "ok"
             return result
+        except AgentNeedsInput:
+            raise
+        except AgentError as e:
+            raise type(e)(f"team {team.name}'s agent: {e}") from e
         finally:
             self.store.record_run(RunRecord(team.name, ticket, role, model, 0, 0, None, outcome))
 

@@ -35,8 +35,16 @@ def sign(secret, body):
     return "sha256=" + hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
 
 
-def post_jira(c, key="QA-1", labels=("agentflow",), delivery="d1", sig=None):
-    body = json.dumps({"issue": {"key": key, "fields": {"labels": list(labels)}}}).encode()
+def labels_changed(before, after):
+    return [{"field": "labels", "fromString": before, "toString": after}]
+
+
+def post_jira(c, key="QA-1", labels=("agentflow",), delivery="d1", sig=None, changes=None,
+              event="jira:issue_updated"):
+    if changes is None:
+        changes = labels_changed("", " ".join(labels))
+    body = json.dumps({"webhookEvent": event, "changelog": {"items": changes},
+                       "issue": {"key": key, "fields": {"labels": list(labels)}}}).encode()
     return c.post("/webhooks/jira", content=body, headers={
         "X-Hub-Signature": sig or sign("jira-secret", body),
         "X-Atlassian-Webhook-Identifier": delivery})
@@ -112,3 +120,34 @@ def test_other_events_do_not_resume(world, spy):
     post_github(c, action="opened", delivery="1")
     post_github(c, event="push", delivery="2")
     assert spy.resumed == []
+
+
+@pytest.mark.parametrize("changes", [
+    [], [{"field": "assignee", "fromString": "a", "toString": "b"}],
+    [{"field": "labels", "fromString": "agentflow", "toString": "agentflow ui"}]])
+def test_update_that_does_not_add_the_label_starts_nothing(world, spy, changes):
+    post_jira(client(world, spy), changes=changes)
+    assert spy.started == []
+
+
+def test_ticket_created_with_the_label_starts(world, spy):
+    post_jira(client(world, spy), changes=[], event="jira:issue_created")
+    assert spy.started == [("qa", "QA-1")]
+
+
+def test_only_adding_the_label_runs_the_real_workflow(world):
+    c = client(world, world.runner)
+    post_jira(c, delivery="a")
+    assert world.status() == "waiting_g1"
+    world.jira.edit(description="The scope is now something else entirely")
+    world.github.merge(1, by="qa-lead")
+    world.runner.resume_pr("o/r", 1)
+    assert world.status() == "paused"
+    post_jira(c, delivery="b", changes=[])
+    assert world.status() == "paused" and world.github.prs == 1
+
+
+@pytest.mark.parametrize("jira_secret,github_secret", [("", "g"), ("j", "")])
+def test_empty_webhook_secret_is_refused(world, spy, jira_secret, github_secret):
+    with pytest.raises(ValueError):
+        create_app(world.deps, spy, jira_secret, github_secret, lambda: True, "https://x/")

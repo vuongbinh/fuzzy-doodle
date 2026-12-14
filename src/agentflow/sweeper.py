@@ -9,6 +9,10 @@ INTERVAL_S = 300
 
 
 def sweep(store, runner) -> int:
+    try:
+        runner.pause_cut_off()
+    except Exception:
+        log.exception("could not check for cut-off runs")
     waiting = store.waiting()
     for workflow in waiting:
         try:

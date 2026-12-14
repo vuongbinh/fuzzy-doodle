@@ -24,5 +24,5 @@ class Agents:
                    "instructions": team.profile.testplan_instructions}
         plan = self.remote.call(team, ticket.key, attempt, "testplan", payload, TestPlan)
         if missing := uncovered(spec, plan):
-            raise InvalidOutput(f"test plan has no case for: {', '.join(missing)}")
+            raise InvalidOutput(f"team {team.name}'s agent: test plan has no case for: {', '.join(missing)}")
         return plan

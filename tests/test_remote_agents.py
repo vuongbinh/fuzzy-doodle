@@ -105,3 +105,9 @@ def test_unreachable_agent_raises_unavailable(store):
     with pytest.raises(ModelUnavailable):
         agents(store, down).spec(make_team(True), TICKET, 1)
     assert len(attempts) == 3
+
+
+def test_failure_names_the_team_that_owns_the_agent(store, fake):
+    fake.text = '{"nope": 1}'
+    with pytest.raises(InvalidOutput, match="team qa's agent"):
+        agents(store, fake.client).spec(make_team(True), TICKET, 1)

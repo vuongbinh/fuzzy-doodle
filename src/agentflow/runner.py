@@ -74,6 +74,18 @@ class Runner:
                 self._stop(workflow_id, ticket_key, attempt, "paused",
                            f"Work is paused: {e}. Add the trigger label again to retry.")
 
+    def pause_cut_off(self) -> None:
+        """A run holds its lock throughout, so 'running' with a free lock means it died."""
+        store = self.deps.store
+        for workflow_id in store.running():
+            with store.try_lock(workflow_id) as free:
+                if not free:
+                    continue
+                current = store.get_workflow(workflow_id)
+                if current.status == "running":
+                    self._stop(workflow_id, current.ticket, current.attempt, "paused",
+                               "Work was cut off by a restart. Add the trigger label again to retry.")
+
     def resume_pr(self, repo: str, pr_number: int) -> None:
         found = self.deps.store.find_by_pr(repo, pr_number)
         if found is None:
@@ -94,6 +106,9 @@ class Runner:
         return {"configurable": {"thread_id": f"{workflow_id}:{attempt}"}}
 
     def _stop(self, workflow_id, ticket_key, attempt, status, message) -> None:
+        current = self.deps.store.get_workflow(workflow_id)
+        if current and current.status == "waiting_g1":
+            return  # the PR is open and the leader's merge must still count
         self.deps.store.update_workflow(workflow_id, status=status)
         try:
             self.deps.jira.comment(ticket_key, message, marker=f"{status}-{attempt}")

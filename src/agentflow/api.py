@@ -21,6 +21,8 @@ def _signed(secret: str, body: bytes, header: str | None) -> bool:
 
 def create_app(deps: Deps, runner: Runner, jira_secret: str, github_secret: str,
                platform_enabled: Callable[[], bool], public_url: str) -> FastAPI:
+    if not jira_secret or not github_secret:
+        raise ValueError("webhook secrets must not be empty")
     app = FastAPI()
 
     def new_delivery(source: str, delivery_id: str | None) -> bool:
@@ -35,6 +37,15 @@ def create_app(deps: Deps, runner: Runner, jira_secret: str, github_secret: str,
             return
         runner.start(team_name, key)
 
+    def just_labelled(event: dict, label: str) -> bool:
+        # Only the act of adding the label starts work; other edits and comments do not.
+        if event.get("webhookEvent") == "jira:issue_created":
+            return label in event["issue"]["fields"]["labels"]
+        return any(item.get("field") == "labels"
+                   and label in (item.get("toString") or "").split()
+                   and label not in (item.get("fromString") or "").split()
+                   for item in (event.get("changelog") or {}).get("items", []))
+
     @app.get("/healthz")
     def healthz():
         return {"ok": True}
@@ -45,15 +56,16 @@ def create_app(deps: Deps, runner: Runner, jira_secret: str, github_secret: str,
         if not _signed(jira_secret, body, request.headers.get("X-Hub-Signature")):
             return Response(status_code=401)
         try:
-            issue = json.loads(body)["issue"]
-            key, labels = issue["key"], set(issue["fields"]["labels"])
+            event = json.loads(body)
+            key = event["issue"]["key"]
             project = key.rsplit("-", 1)[0]
+            matched = [t.name for t in deps.teams.values()
+                       if t.jira_project == project and just_labelled(event, t.profile.trigger_label)]
         except (ValueError, KeyError, TypeError, AttributeError):
             return Response(status_code=202)
-        for team in deps.teams.values():
-            if team.jira_project == project and team.profile.trigger_label in labels:
-                if new_delivery("jira", request.headers.get("X-Atlassian-Webhook-Identifier")):
-                    tasks.add_task(start, team.name, key)
+        if matched and new_delivery("jira", request.headers.get("X-Atlassian-Webhook-Identifier")):
+            for team_name in matched:
+                tasks.add_task(start, team_name, key)
         return Response(status_code=202)
 
     @app.post("/webhooks/github")

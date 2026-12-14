@@ -168,3 +168,8 @@ def test_task_follows_the_workflow(a2a, teams):
 def test_other_caller_cannot_read_the_task(a2a):
     task = a2a.send("backend", QA1)
     assert a2a.get("frontend", task.id).not_found
+
+
+def test_accepted_work_is_on_record_before_the_run_starts(a2a, teams):
+    a2a.send("backend", QA1)
+    assert teams.status() == "running" and teams.workflow().attempt == 0

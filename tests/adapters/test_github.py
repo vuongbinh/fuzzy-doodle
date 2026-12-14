@@ -143,3 +143,10 @@ def test_comments_on_a_pull_request(gh, fake):
 def test_api_error_is_raised(gh):
     with pytest.raises(httpx.HTTPStatusError):
         gh.get_pr("o/other", 1)
+
+
+def test_reused_open_pr_gets_the_new_files(gh, fake):
+    number = open_pr(gh)
+    path = next(iter(FILES))
+    assert open_pr(gh, files={path: "second draft"}) == number
+    assert fake.branch_files[path] == "second draft"

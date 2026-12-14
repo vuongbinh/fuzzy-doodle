@@ -17,7 +17,7 @@ The key must be readable by the container's `app` user.
 ## Connect
 - GitHub App on the pilot repo only: Contents and Pull requests read/write. Webhook `pull_request` to
   `<PUBLIC_URL>/webhooks/github`.
-- Jira webhook (issue updated) to `<PUBLIC_URL>/webhooks/jira` with the shared secret.
+- Jira webhook (issue created and updated) to `<PUBLIC_URL>/webhooks/jira` with the shared secret.
 - Put HTTPS in front of port 8000.
 
 ## Protect the repos
@@ -32,8 +32,9 @@ It does not interrupt a run that has already started. To stop those too: `docker
 One team only: set `enabled: false` in its team file and rebuild.
 
 ## Stuck tickets
-Add the trigger label again. It restarts tickets that are `needs_info`, `paused`, or were cut off by a
-restart. `blocked` and `rejected` tickets do not restart.
+Remove the trigger label and add it again; editing other fields does not restart anything. This
+restarts `needs_info`, `paused`, `blocked` and `rejected` tickets. The sweeper marks a run cut off by a
+restart as `paused` within 5 minutes and says so on the ticket.
 
 ## Register a team's A2A agent
 In the team file add `agents: {spec: {url: https://..., token_env: TEAM_AGENT_TOKEN}}` and add the

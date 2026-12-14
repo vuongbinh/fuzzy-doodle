@@ -6,7 +6,7 @@ from agentflow.agents.testplan import (TestCase, TestPlan, render_test_plan, unc
 from agentflow.config import Profile, Team
 from agentflow.llm import InvalidOutput
 
-TICKET = Ticket(key="QA-1", summary="Login regression", description="Cover lockout", labels=[])
+TICKET = Ticket(key="QA-1", summary="Login regression", description="Cover the account lockout after five wrong passwords", labels=[])
 
 
 def spec_with(*ids, questions=()):

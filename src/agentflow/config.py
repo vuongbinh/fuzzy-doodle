@@ -21,6 +21,7 @@ class Profile(_Strict):
     spec_instructions: str
     testplan_instructions: str
     trigger_label: str
+    min_description_words: int = 5
 
 
 class RemoteAgent(_Strict):

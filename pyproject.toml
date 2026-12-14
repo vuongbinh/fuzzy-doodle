@@ -5,6 +5,7 @@ description = "Multi-team agentic delivery platform"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "a2a-sdk[fastapi]>=1.4.1",
     "cryptography>=51.0.1",
     "fastapi>=0.168.0",
     "httpx>=0.29.0",

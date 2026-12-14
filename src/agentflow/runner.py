@@ -1,12 +1,13 @@
 """Start and resume workflows."""
 
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from langgraph.types import Command
 
 from agentflow.adapters.github import GitHub
-from agentflow.adapters.jira import Jira
+from agentflow.adapters.jira import TICKET_KEY, Jira, TicketNotFound
 from agentflow.agents.remote import AgentNeedsInput
 from agentflow.agents.router import Agents
 from agentflow.config import Team
@@ -23,6 +24,29 @@ class Deps:
     agents: Agents
     jira: Jira
     github: GitHub
+
+
+class NotAdmitted(Exception):
+    pass
+
+
+def admit(deps: Deps, platform_enabled: Callable[[], bool], team_name: str,
+          ticket_key: str) -> Team:
+    """The one gate every start goes through, whether it comes from Jira or A2A."""
+    team = deps.teams.get(team_name)
+    if not platform_enabled():
+        raise NotAdmitted("the platform is switched off")
+    if team is None or not team.enabled:
+        raise NotAdmitted(f"team {team_name!r} is not available")
+    if not TICKET_KEY.fullmatch(ticket_key):
+        raise NotAdmitted("invalid ticket key")
+    if ticket_key.rsplit("-", 1)[0] != team.jira_project:
+        raise NotAdmitted(f"ticket is not in project {team.jira_project}")
+    try:
+        deps.jira.get_ticket(ticket_key)
+    except TicketNotFound as e:
+        raise NotAdmitted(f"ticket {ticket_key} not found") from e
+    return team
 
 
 class Runner:

@@ -1,0 +1,9 @@
+# Aliases used by config/teams/*.yaml. Team keys and budgets are created in the gateway, not here.
+model_list:
+  - model_name: spec-model
+    litellm_params: {model: anthropic/claude-opus-5-5, api_key: os.environ/ANTHROPIC_API_KEY}
+  - model_name: testplan-model
+    litellm_params: {model: anthropic/claude-sonnet-5-5, api_key: os.environ/ANTHROPIC_API_KEY}
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY
+  database_url: os.environ/LITELLM_DATABASE_URL

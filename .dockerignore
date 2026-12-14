@@ -1,0 +1,6 @@
+.env
+*.pem
+.git
+.venv
+.pgdata
+.superpowers

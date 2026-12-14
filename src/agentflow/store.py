@@ -107,9 +107,12 @@ class Store:
             return cur.execute(query, (team,)).fetchall()
 
     def restart_workflow(self, workflow_id: str) -> int | None:
-        """Atomically claim a stopped workflow for a new attempt. Returns the attempt number."""
+        """Atomically claim a stopped workflow for a new attempt. Returns the attempt number.
+
+        Call only while holding lock(): a run holds it throughout, so 'running' means it died.
+        """
         query = ("UPDATE workflows SET attempt = attempt + 1, status = 'running', pr_number = NULL, "
-                 "ticket_hash = NULL WHERE workflow_id = %s AND status IN ('needs_info', 'paused') "
+                 "ticket_hash = NULL WHERE workflow_id = %s AND status IN ('needs_info', 'paused', 'running') "
                  "RETURNING attempt")
         with self._connect() as conn:
             row = conn.execute(query, (workflow_id,)).fetchone()

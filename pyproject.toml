@@ -11,6 +11,7 @@ dependencies = [
     "httpx>=0.29.0",
     "langgraph>=1.3.3",
     "langgraph-checkpoint-postgres>=3.3.0",
+    "psycopg-pool>=3.3.4",
     "psycopg[binary]>=3.3.10",
     "pydantic>=2.14.4",
     "pyjwt>=2.15.1",
@@ -30,3 +31,7 @@ dev = [
     "pgserver>=0.1.4",
     "pytest>=9.2.0",
 ]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

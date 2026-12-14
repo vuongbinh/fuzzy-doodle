@@ -1,0 +1,4 @@
+# Replace with real logins.
+/config/     @platform-owner-login
+/.github/    @platform-owner-login
+/CODEOWNERS  @platform-owner-login

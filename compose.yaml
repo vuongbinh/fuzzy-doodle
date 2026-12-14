@@ -2,6 +2,49 @@ services:
   db:
     image: postgres:16
     environment:
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-agentflow-dev}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
       POSTGRES_DB: agentflow
-    ports: ["127.0.0.1:5432:5432"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres"]
+      interval: 5s
+      retries: 10
+    restart: unless-stopped
+
+  gateway:
+    # Pin by digest after checking LiteLLM's security advisories; see docs/runbook.md.
+    image: ${LITELLM_IMAGE:?set to ghcr.io/berriai/litellm@sha256:<digest> in .env}
+    command: ["--config", "/etc/litellm.yaml", "--port", "4000"]
+    environment:
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:?set in .env}
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:?set in .env}
+      LITELLM_DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD}@db:5432/litellm
+    volumes: ["./gateway/litellm.yaml:/etc/litellm.yaml:ro"]
+    ports: ["127.0.0.1:4000:4000"]
+    depends_on: {db: {condition: service_healthy}}
+    restart: unless-stopped
+
+  api: &app
+    build: .
+    env_file: .env
+    environment: &appenv
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD}@db:5432/agentflow
+      GATEWAY_URL: http://gateway:4000
+      GITHUB_APP_PRIVATE_KEY_FILE: /run/secrets/github-app.pem
+    volumes:
+      - ${GITHUB_APP_PEM:?path to the app private key}:/run/secrets/github-app.pem:ro
+      - data:/data
+    ports: ["127.0.0.1:8000:8000"]
+    depends_on: {db: {condition: service_healthy}, gateway: {condition: service_started}}
+    restart: unless-stopped
+
+  sweeper:
+    <<: *app
+    command: ["python", "-m", "agentflow.sweeper"]
+    ports: []
+
+volumes:
+  pgdata:
+  data:

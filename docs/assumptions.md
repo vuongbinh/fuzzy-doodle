@@ -12,3 +12,9 @@ Phase 0 has not run. Each row is unverified. Check it, then fix the code and thi
 | A6 | Jira signs with `X-Hub-Signature: sha256=<hmac>` and sends `X-Atlassian-Webhook-Identifier`; the payload has `issue.key` and `issue.fields.labels` | `api.py` | Task 0 step 2 |
 | A7 | GitHub signs with `X-Hub-Signature-256`, sends `X-GitHub-Delivery` and `X-GitHub-Event: pull_request` | `api.py` | Task 0 step 2 |
 | A8 | Calling agents send one text part `{"team","ticket"}` with a bearer token and can speak A2A 1.0 JSON-RPC at `<public_url>/a2a` | `a2a_server.py` | Try with a real caller |
+| A9 | LiteLLM accepts this config, and aliases `spec-model` and `testplan-model` map to the chosen Claude models | `gateway/litellm.yaml` | Task 0 step 1 |
+
+## Written but never run
+
+`Dockerfile`, `compose.yaml`, `gateway/litellm.yaml`, `db/init.sql` and `docs/runbook.md`: Docker is
+not available where they were written.

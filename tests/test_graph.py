@@ -118,3 +118,9 @@ def test_paths_come_from_ticket_key_only(world):
     world.gateway.spec = spec_with("AC1").model_copy(update={"problem": "save to ../../x"})
     world.started()
     assert set(world.github.files) == {"specs/QA-1/spec.md", "specs/QA-1/test-plan.md"}
+
+
+def test_relabel_restarts_a_run_cut_off_by_a_process_restart(world):
+    world.store.create_workflow("qa:QA-1", "qa", "QA-1")  # left at 'running'; nobody holds the lock
+    world.started()
+    assert world.status() == "waiting_g1" and world.workflow().attempt == 2

@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python 3.12, uv, LangGraph, langgraph-checkpoint-postgres, FastAPI, Pydantic v2, psycopg 3, httpx, PyJWT, PyYAML, pytest, LiteLLM proxy, `a2a-sdk` (A2A protocol 1.0), Docker Compose.
 
-**Spec:** `docs/2026-12-14-agentic-platform-design.md` (relative to the research folder `/home/bvuong/@wsl/pers/research`).
+**Spec:** `docs/design.md`
 
 **Scope:** design phase 0 (Task 0) and phase 1. Coding worker, review agent, small-change shortcut, G2, release, G3 and OpenTelemetry tracing get their own plans.
 
